@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Where is my Ferry">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f5c6e'/%3E%3Cpath d='M8 38h48l-7 12H15z' fill='%23fff'/%3E%3Cpath d='M18 38V28h22l6 10z' fill='%23cfe8ee'/%3E%3Crect x='24' y='19' width='6' height='9' rx='1' fill='%23fff'/%3E%3C/svg%3E">
 <title>Where is my Ferry</title>
+<meta name="claude:search" content="Live ferry status for Port Blair harbour, worked out from the DSS timetable: next sailings with countdowns from each jetty, every boat of the fleet, and a running status for one ferry. A realistic animated scene shows the ferry boarding, leaving, at sea and arriving over moving water, by day, dusk and night.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
   /* Layout: a live harbour scene on top (sky follows Port Blair's real time of day, a ferry rides the swell),
@@ -110,18 +111,18 @@
   .note { color: var(--muted); font-size: 13px; }
 
   /* vehicle-ferry voyage scene: its own sunlit (or night) world, so fixed colours on purpose */
-  .voyage { position: relative; margin: 0; border-radius: 16px; overflow: hidden; aspect-ratio: 16 / 10; max-width: 100%;
-            background: #7fc3db; box-shadow: 0 4px 14px rgba(8, 40, 50, .16); }
-  .voyage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .step { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 20px);
-          padding: 4px 13px 4px 4px; border-radius: 999px; background: #ffffff; color: #13306e;
-          font: 700 13.5px/1.2 var(--display); box-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
-  .step b { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
-            background: #1d3f8f; color: #ffffff; font-size: 14px; }
+  .voyage { position: relative; margin: 0; border-radius: 16px; overflow: hidden; max-width: 100%;
+            background: #122960; box-shadow: 0 4px 14px rgba(8, 40, 50, .16); }
+  .voyage canvas { width: 100%; aspect-ratio: 16 / 10; display: block; background: linear-gradient(#a9cbe0 0 46%, #2c6b68 46%); transition: opacity .5s; }
+  .voyage.loading canvas { opacity: .55; }
+  .step { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
+          padding: 3px 10px 3px 3px; border-radius: 999px; background: rgba(255, 255, 255, .94); color: #13306e;
+          font: 700 12px/1.2 var(--display); box-shadow: 0 2px 8px rgba(0, 0, 0, .22); }
+  .step b { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+            background: #1d3f8f; color: #ffffff; font-size: 11.5px; }
   .step.swap { animation: stepIn .55s var(--ease); }
-  .vcap { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: calc(100% - 20px); width: max-content;
-          text-align: center; padding: 6px 12px; border-radius: 10px; background: rgba(19, 48, 110, .92); color: #ffffff;
-          font: 500 13px/1.3 var(--body); }
+  /* the caption sits under the picture, so it never covers the ferry */
+  .vcap { text-align: center; padding: 9px 12px 10px; color: #ffffff; font: 500 13px/1.35 var(--body); text-wrap: balance; }
   .vcap b { font-weight: 700; }
   .vcap small { display: block; margin-top: 2px; font-size: 11.5px; opacity: .85; }
   @keyframes stepIn { from { opacity: 0; transform: translateY(-8px) scale(.96); } }
@@ -223,6 +224,8 @@
     .rise, .flip.go > span, .track svg, .marker::after { animation: none; }
     .pill, .chips button, .track i, .track svg, .hero, .marker { transition: none; }
   }
+  .credit { background: var(--pill, rgba(255, 255, 255, .74)) !important; }
+  .hint { text-shadow: 0 1px 4px rgba(0, 20, 30, .7); opacity: 1; color: #fff; }
 </style>
 </head>
 <body>
@@ -568,7 +571,7 @@ function setSky(min) {
   sceneMin = min;
   sky = SKIES.filter(s => s[0] <= min).pop();
   const h = document.getElementById("hero").style;
-  h.setProperty("--sky1", sky[1]); h.setProperty("--sky2", sky[2]); h.setProperty("--hero-ink", sky[3]);
+  h.setProperty("--sky1", sky[1]); h.setProperty("--sky2", sky[2]); h.setProperty("--hero-ink", sky[3]); h.setProperty("--pill", sky[3] === "#ffffff" ? "rgba(10,20,38,.55)" : "rgba(255,255,255,.74)");
 }
 
 const cv = document.getElementById("sea"), ctx = cv.getContext("2d");
@@ -580,118 +583,39 @@ function size() {
 }
 const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);   // fixed seed: stars stay put
 const STARS = Array.from({ length: 46 }, () => ({ x: rnd(), y: rnd() * .62, r: .5 + rnd() * 1.1, ph: rnd() * 6.3 }));
-const GULLS = Array.from({ length: 3 }, (_, i) => ({ dy: 10 + i * 12, spd: 22 + i * 7, off: i * 260, size: 1 - i * .18, ph: i * 1.7 }));
 const ripples = [];
 
-// three layers of swell: y of layer L at x, time t (s)
-const LAYERS = [ { base: .72, amp: 6, len: 230, spd: .35, a: .45 }, { base: .81, amp: 7, len: 170, spd: .55, a: .7 }, { base: .91, amp: 5, len: 120, spd: .8, a: .95 } ];
-const swell = (L, x, t) => H * L.base + Math.sin(x / L.len * 6.283 + t * L.spd) * L.amp + Math.sin(x / (L.len * .53) - t * L.spd * 1.3) * L.amp * .35;
-
 const isNight = m => m < 330 || m >= 1140;
-// sun 6:00 AM–6:00 PM and moon 6:00 PM–6:00 AM ride the same arc, rising and setting behind the sea,
-// kept inside the sky band below the text so they never sit behind it
-function arcPos(m) {
-  const f = (((m - 360) % 720) + 720) % 720 / 720, base = H * .76;
-  return { x: W * (.08 + .84 * f), y: base - Math.sin(Math.PI * f) * Math.max(10, base - skyTop - 16) };
-}
-function drawSky(t) {
-  const night = isNight(sceneMin), p = arcPos(sceneMin);
-  if (night) {
-    STARS.forEach(st => {
-      ctx.globalAlpha = .35 + .45 * (reduced ? .5 : (Math.sin(t * 1.3 + st.ph) + 1) / 2);
-      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(st.x * W, st.y * H, st.r, 0, 6.283); ctx.fill();
-    });
-    ctx.globalAlpha = 1;
-    const g = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 46);
-    g.addColorStop(0, "rgba(235,240,255,.28)"); g.addColorStop(1, "rgba(235,240,255,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, 46, 0, 6.283); ctx.fill();
-    ctx.fillStyle = "#eef1f8"; ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, 6.283); ctx.fill();
-    ctx.fillStyle = sky[2]; ctx.beginPath(); ctx.arc(p.x + 5, p.y - 3, 10, 0, 6.283); ctx.fill();   // crescent
-  } else {
-    const warm = sceneMin < 420 || sceneMin >= 1020;
-    const g = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, 60);
-    g.addColorStop(0, warm ? "rgba(255,214,150,.75)" : "rgba(255,250,225,.8)");
-    g.addColorStop(1, "rgba(255,240,200,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, 60, 0, 6.283); ctx.fill();
-    ctx.fillStyle = warm ? "#ffd08a" : "#fffbe8"; ctx.beginPath(); ctx.arc(p.x, p.y, 15, 0, 6.283); ctx.fill();
-    // seagulls: slow crossings, wings flapping
-    ctx.strokeStyle = "rgba(20,40,52,.55)"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
-    GULLS.forEach(g2 => {
-      const span = W + 80, x = ((t * g2.spd + g2.off) % span) - 40;
-      const y = skyTop + g2.dy + Math.sin(t * .7 + g2.ph) * 3, w = 9 * g2.size, flap = Math.sin(t * 6 + g2.ph) * 4 * g2.size;
-      ctx.beginPath(); ctx.moveTo(x - w, y - flap * .4); ctx.quadraticCurveTo(x - w / 2, y - 3 - flap, x, y);
-      ctx.quadraticCurveTo(x + w / 2, y - 3 - flap, x + w, y - flap * .4); ctx.stroke();
-    });
-  }
-}
-
-function drawBoat(t) {
-  const L = LAYERS[1], span = W + 120, x = ((t * 14 + span * .4) % span) - 60;   // starts a third of the way across
-  const y = swell(L, x, t), tilt = Math.atan2(swell(L, x + 6, t) - swell(L, x - 6, t), 12);
-  // wake: foam streaks fading out behind the stern
-  for (let i = 1; i <= 7; i++) {
-    const wx = x - 22 - i * 9, wy = swell(L, wx, t) + 1;
-    ctx.strokeStyle = `rgba(255,255,255,${.5 - i * .06})`; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(wx - 4, wy); ctx.lineTo(wx + 4, wy + Math.sin(t * 4 + i) * .8); ctx.stroke();
-  }
-  const [r, g, b] = sky[4];
-  ctx.save(); ctx.translate(x, y - 2); ctx.rotate(tilt);
-  ctx.fillStyle = `rgba(${r * .35 | 0},${g * .35 | 0},${b * .35 | 0},.92)`;
-  ctx.beginPath(); ctx.moveTo(-26, -6); ctx.lineTo(26, -6); ctx.lineTo(19, 3); ctx.lineTo(-19, 3); ctx.closePath(); ctx.fill();   // hull
-  ctx.fillRect(-15, -14, 26, 8);                                                                                                  // cabin
-  ctx.fillRect(-6, -20, 5, 6);                                                                                                    // funnel
-  ctx.fillStyle = isNight(sceneMin) ? "rgba(255,226,140,.95)" : "rgba(255,236,170,.6)";                                          // windows
-  for (let i = 0; i < 4; i++) ctx.fillRect(-12 + i * 6, -12, 3, 3);
-  if (!reduced) {   // a puff of smoke drifting back from the funnel
-    for (let i = 0; i < 3; i++) {
-      const k = ((t * .6 + i / 3) % 1);
-      ctx.fillStyle = `rgba(255,255,255,${.35 * (1 - k)})`;
-      ctx.beginPath(); ctx.arc(-4 - k * 16, -22 - k * 10, 2 + k * 4, 0, 6.283); ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function drawGlints(t) {   // sunlight sparkling on the near swell, daytime only
-  if (isNight(sceneMin) || reduced) return;
-  const L = LAYERS[2];
-  for (let i = 0; i < 14; i++) {
-    const x = (i * 97 + 31) % Math.max(W, 1), a = Math.max(0, Math.sin(t * 1.7 + i * 2.1));
-    if (a < .55) continue;
-    const y = swell(L, x, t) + 6 + (i % 3) * 7;
-    ctx.strokeStyle = `rgba(255,255,255,${(a - .55) * 1.6})`; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.stroke();
-  }
-}
-
 function drawRipples(t) {
   for (let i = ripples.length - 1; i >= 0; i--) {
     const rp = ripples[i], age = t - rp.t0;
     if (age > 2.4) { ripples.splice(i, 1); continue; }
     for (let k = 0; k < 3; k++) {
       const a2 = age - k * .25; if (a2 < 0) continue;
-      const rx = 8 + a2 * 70;
-      ctx.strokeStyle = `rgba(255,255,255,${Math.max(0, .55 * (1 - a2 / 2.2))})`; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rx, rx * .28, 0, 0, 6.283); ctx.stroke();
+      const rx = 6 + a2 * 46, a = Math.max(0, .5 * (1 - a2 / 2.2));
+      ctx.lineWidth = 1.6; ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rx, rx * .2, 0, 0, 6.283); ctx.stroke();
+      ctx.strokeStyle = `rgba(6,40,44,${a * .7})`; ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 1.6, rx, rx * .2, 0, 0, 6.283); ctx.stroke();
     }
   }
 }
+// the harbour at this hour: rendered sky, hills and MV-type ferry over live water (see "Realistic scene" below)
+const heroHz = () => H * .74, heroReady = () => ["sky_" + themeNow(), "hill_near", "hill_far", "pax_day", "pax_night"].every(n => SPR[n]);
+const SCRIM = { day: "222,240,247", dawn: "250,232,220", dusk: "62,38,60", night: "6,12,24" };
+function drawHero(t) {
+  const th = themeNow(), hz = heroHz(), S = Math.min(1.15, Math.max(.8, W / 420)), span = W + 260, x = ((t * 11 + span * .52) % span) - 130, wl = hz + (H - hz) * .42;
+  const ship = { x, y: wl, s: S, t, face: 1, sp: .75, th, name: "" };
+  drawBackdrop(ctx, W, H, hz, t, 0, th, 262);
+  drawWater(ctx, W, H, hz, t, th, { key: "hero", U: W / S, eye: 38, sp: .75, face: 1, base: 262, ship: [x, wl, S, 52], paint: m => m(wl, c => drawPax(c, ship)) });
+  drawPax(ctx, ship);
+  const gr = ctx.createLinearGradient(0, 0, 0, hz * .92), c = SCRIM[th]; gr.addColorStop(0, `rgba(${c},.80)`); gr.addColorStop(.55, `rgba(${c},.58)`); gr.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, hz);
+}
 
-let clockT = 0;
+let clockT = 0, lastFrame = -1e3;
 function frame(ms) {
-  const t = ms / 1000, [r, g, b] = sky[4]; clockT = t;
-  ctx.clearRect(0, 0, W, H);
-  drawSky(t);
-  LAYERS.forEach((L, i) => {
-    ctx.beginPath(); ctx.moveTo(0, H);
-    for (let x = 0; x <= W + 8; x += 8) ctx.lineTo(x, swell(L, x, t));
-    ctx.lineTo(W, H); ctx.closePath();
-    const k = .75 + i * .12;
-    ctx.fillStyle = `rgba(${r * k | 0},${g * k | 0},${b * k | 0},${L.a})`; ctx.fill();
-    if (i === 1) drawBoat(t);
-  });
-  drawGlints(t); drawRipples(t);
   if (running && !reduced) requestAnimationFrame(frame);
+  if (!reduced && ms - lastFrame < 28) return; lastFrame = ms;                      // 30 pictures a second: smooth, and easy on the battery
+  const t = ms / 1000; clockT = t; if (!W || !heroReady()) return;
+  ctx.clearRect(0, 0, W, H); drawHero(t); drawRipples(t);
 }
 function startSea() { size(); running = true; requestAnimationFrame(frame); }
 new ResizeObserver(() => { size(); if (reduced) frame(0); }).observe(cv);
@@ -702,7 +626,7 @@ document.addEventListener("visibilitychange", () => { const was = running; runni
 document.getElementById("hero").addEventListener("pointerdown", e => {
   if (reduced) return;
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
-  const y = Math.max(e.clientY - r.top, swell(LAYERS[1], x, clockT) + 8);
+  const y = Math.max(e.clientY - r.top, heroHz() + 14);
   ripples.push({ x, y, t0: clockT });
   if (ripples.length > 8) ripples.shift();
   document.getElementById("hint").classList.add("gone");
@@ -801,81 +725,7 @@ const VOY = new WeakMap();
 const ease = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
 const vrand = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-function ridge(g, w, hz, amp, seed, fill, dip) {
-  g.beginPath(); g.moveTo(0, hz + 1);
-  for (let x = 0; x <= w + 4; x += 3) {
-    const u = x / w;
-    const n = .55 * Math.sin(u * 3.1 + seed) + .3 * Math.sin(u * 7.3 + seed * 2.3) + .15 * Math.sin(u * 17 + seed * 3.1)
-            + .07 * Math.sin(x * .55 + seed);                                   // tree-canopy texture
-    const fall = dip ? 1 - .55 * Math.exp(-Math.pow((u - .5) / .18, 2)) : 1;   // lower in the middle of the bay
-    g.lineTo(x, hz - amp * fall * (.55 + .45 * n));
-  }
-  g.lineTo(w, hz + 1); g.closePath(); g.fillStyle = fill; g.fill();
-}
-
-function jetty(g, w, h, side, name, night, pw = w * .17) {
-  const x0 = side === "L" ? 0 : w - pw, deckY = h * .6, deckH = h * .03;
-  for (let i = 0; i < 5; i++) {                                                 // piles
-    const px = x0 + 5 + i * (pw - 14) / 4, gr = g.createLinearGradient(0, deckY, 0, h);
-    gr.addColorStop(0, "#59636d"); gr.addColorStop(1, "rgba(30,45,60,.25)");
-    g.fillStyle = gr; g.fillRect(px, deckY + deckH, 4, h - deckY);
-  }
-  g.fillStyle = "#c6ccd2"; g.fillRect(x0, deckY, pw, deckH);                     // deck
-  g.fillStyle = "#e4e8ec"; g.fillRect(x0, deckY, pw, 2);
-  g.fillStyle = "#8d969f"; g.fillRect(x0, deckY + deckH - 3, pw, 3);
-  const fx = side === "L" ? x0 + pw - 4 : x0;                                   // tyre fenders at the berth
-  g.fillStyle = "#1e2226"; for (let i = 0; i < 2; i++) { g.beginPath(); g.arc(fx + 2, deckY + deckH + 4 + i * 8, 3.2, 0, 6.283); g.fill(); }
-  const bx = x0 + pw * .1, bw = pw * .8, bh = h * .085, by = deckY - bh;         // terminal building
-  g.fillStyle = night ? "#9aa6b2" : "#eef1f3"; g.fillRect(bx, by, bw, bh);
-  for (let i = 0; i < 4; i++) { g.fillStyle = night ? "#ffd27a" : "#3d6286"; g.fillRect(bx + 4 + i * (bw - 8) / 4, by + bh * .3, (bw - 8) / 4 - 4, bh * .32); }
-  g.fillStyle = "#1f4ea6"; g.beginPath();                                       // blue roof
-  g.moveTo(bx - 5, by); g.lineTo(bx + bw + 5, by); g.lineTo(bx + bw - 2, by - 7); g.lineTo(bx + 2, by - 7); g.closePath(); g.fill();
-  g.fillStyle = "#3d72cf"; g.fillRect(bx + 2, by - 7, bw - 4, 1.5);
-  // name board on two posts
-  const sw = Math.max(w * .25, pw * .95), sh = h * .12, scx = Math.min(Math.max(x0 + pw / 2, sw / 2 + 4), w - sw / 2 - 4);
-  const sy = by - 9 - h * .035 - sh;
-  g.fillStyle = "#6d7680"; g.fillRect(scx - sw * .3, sy + sh, 2.5, by - 7 - sy - sh); g.fillRect(scx + sw * .3, sy + sh, 2.5, by - 7 - sy - sh);
-  g.fillStyle = "#1c3d8f"; g.fillRect(scx - sw / 2, sy, sw, sh);
-  g.strokeStyle = "#ffffff"; g.lineWidth = 1.5; g.strokeRect(scx - sw / 2 + 2.5, sy + 2.5, sw - 5, sh - 5);
-  g.fillStyle = "#ffffff"; g.textAlign = "center"; g.textBaseline = "middle";
-  let fs = sh * .36; g.font = `700 ${fs}px Inter, system-ui, sans-serif`;
-  while (g.measureText(name.toUpperCase()).width > sw - 12 && fs > 6) { fs -= .5; g.font = `700 ${fs}px Inter, system-ui, sans-serif`; }
-  g.fillText(name.toUpperCase(), scx, sy + sh * .37);
-  g.font = `600 ${fs * .8}px Inter, system-ui, sans-serif`; g.fillText("JETTY", scx, sy + sh * .72);
-  if (night) {                                                                   // lamp glow
-    const lx = side === "L" ? x0 + pw - 10 : x0 + 10, gl = g.createRadialGradient(lx, deckY - 18, 1, lx, deckY - 18, 26);
-    gl.addColorStop(0, "rgba(255,220,140,.85)"); gl.addColorStop(1, "rgba(255,220,140,0)");
-    g.fillStyle = "#59636d"; g.fillRect(lx - 1, deckY - 18, 2, 18); g.fillStyle = gl; g.beginPath(); g.arc(lx, deckY - 18, 26, 0, 6.283); g.fill();
-  }
-}
-
-// mode: "L" / "R" = one jetty on that side (named), "sea" = open water, hills drawn moving each frame
-function buildVoyageBg(st, mode, name) {
-  const { w, h, dpr } = st, night = isNight(sceneMin), c = document.createElement("canvas");
-  c.width = w * dpr; c.height = h * dpr; const g = c.getContext("2d"); g.scale(dpr, dpr);
-  const hz = h * .46;
-  let gr = g.createLinearGradient(0, 0, 0, hz); gr.addColorStop(0, sky[1]); gr.addColorStop(1, sky[2]);
-  g.fillStyle = gr; g.fillRect(0, 0, w, hz + 2);
-  if (mode !== "sea") hills(g, w, hz, h, night, 0);
-  gr = g.createLinearGradient(0, hz, 0, h);
-  gr.addColorStop(0, night ? "#1b3a4a" : "#7fb8b4"); gr.addColorStop(.35, night ? "#123040" : "#3f8f8c"); gr.addColorStop(1, night ? "#061a24" : "#1a5f68");
-  g.fillStyle = gr; g.fillRect(0, hz, w, h - hz);
-  g.fillStyle = night ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.35)"; g.fillRect(0, hz, w, 1);
-  if (mode === "L" || mode === "R") jetty(g, w, h, mode, name, night, w * JW);
-  return c;
-}
-function hills(g, w, hz, h, night, off) {
-  g.save(); g.translate(-off % w, 0);
-  for (const dx of off ? [0, w] : [0]) {
-    g.save(); g.translate(dx, 0);
-    ridge(g, w, hz, h * .11, 1.3, night ? "#1d3446" : "#86a9b4", false);
-    ridge(g, w, hz, h * .15, 4.1, night ? "#0d2219" : "#2d6a39", !off);
-    ridge(g, w, hz, h * .07, 9.7, night ? "#0a1c14" : "#245a30", !off);
-    g.restore();
-  }
-  g.restore();
-}
-const JW = .27, FS = .0034;   // close-up: jetty width and ferry scale, as parts of the scene width
+const FS = .0042;   // at sea: one ferry unit, as part of the scene width
 
 // What each vehicle ferry carries, by direction (DSS rules). Chatham ↔ Bambooflat: two-wheelers and passengers only.
 // Phoenix Bay → Bambooflat: no two-wheelers. Bambooflat → Phoenix Bay: cars, autos and two-wheelers.
@@ -887,8 +737,8 @@ const VRULE = { "Phoenix Bay|Bambooflat": "Cars and autos only · no two-wheeler
                 "Chatham|Dandus Point": "Two-wheelers and passengers only", "Dandus Point|Chatham": "Two-wheelers and passengers only" };
 const VCAPACITY = { "MV NORTH BAY": "85 two-wheelers, 120 passengers", "MV MUS": "95 two-wheelers, 120 passengers" };
 const ITEM_W = { car: 10.5, auto: 6.6, bike: 4.5 }, PAINT = { car: ["#f1f2f3", "#c7ccd1", "#b3261e", "#24467e", "#7b8189", "#1d2024", "#6b1f2a", "#e5e1d8"],
-  auto: ["#f2c230"], bike: ["#c81e1e", "#1d4ed8", "#111827", "#f1f2f3", "#d4a017", "#5ec4b6", "#9ca3af", "#7c2d12"] };
-const CAR_MODELS = ["hatch", "suv", "sedan", "hatch", "suv", "hatch", "sedan"], BIKE_MODELS = ["activa", "commuter", "activa", "maxi", "commuter", "vespa", "naked", "activa", "sport", "commuter"];
+  auto: ["#f2c230"], bike: ["#c81e1e", "#1d4ed8", "#111827", "#f1f2f3", "#d4a017", "#5ec4b6"] };
+const CAR_MODELS = ["hatch", "suv", "sedan", "hatch", "suv", "hatch", "sedan"], BIKE_MODELS = ["activa", "commuter", "activa", "activa", "commuter", "activa", "sport", "activa", "sport", "commuter"];
 // pack the deck: vehicles in rows from the far side (drawn first, a little higher) to the near side; passengers stand among them
 const DECKS = {};
 function deckFor(a, b) {
@@ -901,359 +751,18 @@ function deckFor(a, b) {
   const R = rows.length, items = [];
   let n = 0;
   rows.forEach((row, r) => row.forEach((it, i) => { n++;
-    items.push({ ...it, x: it.x + (R - 1 - r) * .8, y: -10 - (R - 1 - r) * 1.05, z: r, c: PAINT[it.k][(n * 3 + r) % PAINT[it.k].length],
+    items.push({ ...it, x: it.x + (R - 1 - r) * .8, y: -10 - (R - 1 - r) * 1.05, z: r, c: PAINT[it.k][(n * 5 + r * 2) % PAINT[it.k].length],
                  model: it.k === "car" ? CAR_MODELS[n % CAR_MODELS.length] : it.k === "bike" ? BIKE_MODELS[(n * 7 + r) % BIKE_MODELS.length] : "auto" }); }));
   const people = Array.from({ length: spec.ppl || 0 }, (_, i) => ({ P: PEOPLE[(i * 11 + key.length * 3) % 100], x: -3 + rnd() * 46, y: -9.6 + rnd() * .5, dir: rnd() < .5 ? -1 : 1 }));
   const boardOrder = items.slice().sort((p, q) => p.z - q.z || p.x - q.x);
   return DECKS[key] = { vehicles: items, boardOrder, people, rows: R, kinds: [...new Set(items.map(it => it.k).concat(people.length ? ["ppl"] : []))] };
 }
-// ═══ People and vehicles: reusable vector models, drawn in any unit space ═══
-// A person is drawn feet-at-(x,y), H units tall, facing +x when dir = 1. Inside, 100 units = full height.
-const SKIN = ["#7a4b2e", "#8a5a3a", "#9c6440", "#a8714a", "#b97d52", "#c99068"];
-const HAIR_C = ["#15110e", "#1e1813", "#2a1f17", "#120e0b"];
+// ═══ Who travels: 40 characters (see img/people.webp). Everyone gets a look and a walking pace; parents bring a child. ═══
 const hsh = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
-function makePerson(seed) {
-  const r = vrand(seed * 7919 + 101); r(); r();
-  const pick = a => a[Math.floor(r() * a.length)];
-  const x = r();
-  const type = x < .13 ? "salwar" : x < .22 ? "saree" : x < .31 ? "officeW" : x < .47 ? "man" : x < .56 ? "casual"
-             : x < .66 ? "college" : x < .74 ? "school" : x < .81 ? "elder" : x < .89 ? "parent" : x < .95 ? "traveller" : "shopper";
-  const female = ["salwar", "saree", "officeW"].includes(type) || (!["man", "casual"].includes(type) && r() < .5);
-  const P = { type, female, skin: pick(SKIN), hairC: pick(HAIR_C), h: female ? .92 + r() * .08 : .97 + r() * .09, speed: .9 + r() * .2,
-              bulk: .92 + r() * .18, stoop: 0, bag: null, hair: female ? pick(["long", "bun", "braid", "long"]) : pick(["short", "short", "side", "short"]),
-              moustache: !female && r() < .45, bindi: female && r() < .5 };
-  const SHIRT = ["#f3f4f6", "#cfe0f2", "#e9d8c4", "#9fb6cf", "#d7e6d0", "#f0e3e7", "#6f8db3"], TROUS = ["#2b2f36", "#3c4048", "#505660", "#6b5b4a", "#22324f"];
-  const KURTA = ["#b8264f", "#2e7d6b", "#6b3fa0", "#d98a1d", "#1f5fa8", "#c2410c", "#0f766e", "#9d174d"];
-  if (type === "salwar") Object.assign(P, { top: pick(KURTA), bottom: pick(["#f4ede1", "#e8d9c0", "#1f2937", "#f1e7f4"]), scarf: pick(["#f6c945", "#f1f1f1", "#e98aa7", "#7dd3c0"]), bag: r() < .6 ? "handbag" : null });
-  if (type === "saree") Object.assign(P, { top: pick(["#7c1d3a", "#1e3a8a", "#065f46", "#7c2d12"]), skirt: pick(["#e11d48", "#2563eb", "#0d9488", "#d97706", "#a21caf"]), border: "#e6b422", bag: r() < .5 ? "handbag" : "shopping" });
-  if (type === "officeW") Object.assign(P, { top: pick(["#334155", "#7c3aed", "#0e7490", "#be123c", "#f1f5f9"]), bottom: pick(["#111827", "#374151", "#1e293b"]), bag: "handbag", hair: pick(["bun", "long"]) });
-  if (type === "man") Object.assign(P, { top: pick(SHIRT), bottom: pick(TROUS), long: true, bag: r() < .35 ? "briefcase" : null, belt: true });
-  if (type === "casual") Object.assign(P, { top: pick(["#1f2937", "#b91c1c", "#15803d", "#1d4ed8", "#a16207", "#6b7280"]), bottom: pick(["#1e3a5f", "#2f4a6d", "#3a3a3a"]), bag: null });
-  if (type === "college") Object.assign(P, { top: pick(["#0f766e", "#7c3aed", "#e11d48", "#334155", "#f59e0b"]), bottom: pick(["#1e3a5f", "#27406b", "#111827"]), bag: "backpack", bagC: pick(["#111827", "#1d4ed8", "#7f1d1d", "#365314"]) });
-  if (type === "school") Object.assign(P, { top: "#f8fafc", bottom: pick(["#1e3a8a", "#374151", "#14532d"]), bag: "schoolbag", bagC: pick(["#dc2626", "#2563eb", "#7c3aed", "#ea580c"]), h: .66 + r() * .1, tie: "#b91c1c", hair: P.female ? "plaits" : "short" });
-  if (type === "elder") Object.assign(P, female ? { type: "elder", top: "#d6d3d1", skirt: pick(["#f5f5f4", "#a8a29e", "#57534e"]), border: "#78716c", saree: true }
-                                              : { top: "#f5f5f4", bottom: "#e7e5e4", long: true }, { hairC: "#cfcfcf", hair: female ? "bun" : pick(["short", "bald"]), stoop: .16, speed: .68, bag: "stick", h: P.h * .96 });
-  if (type === "parent") { Object.assign(P, female ? { top: pick(KURTA), bottom: "#f4ede1", scarf: "#f6c945", salwarStyle: true } : { top: pick(SHIRT), bottom: pick(TROUS), long: true });
-    P.child = makePerson.child(seed); P.bag = "shopping"; }
-  if (type === "traveller") Object.assign(P, { top: pick(SHIRT), bottom: pick(TROUS), bag: "suitcase", bagC: pick(["#1f2937", "#7f1d1d", "#1e40af", "#6b7280"]), long: r() < .5 });
-  if (type === "shopper") Object.assign(P, female ? { top: pick(KURTA), bottom: "#e8d9c0", scarf: "#e98aa7", salwarStyle: true } : { top: pick(SHIRT), bottom: pick(TROUS) }, { bag: "shopping" });
-  if (P.salwarStyle) P.type2 = "salwar";
-  P.shoe = female ? "#5b3a29" : pick(["#111111", "#3b2a20", "#1f2937"]);
-  P.bagC = P.bagC || pick(["#7c2d12", "#111827", "#9a3412", "#be185d", "#334155"]);
-  return P;
-}
-makePerson.child = seed => { const c = makePerson(seed + 5000); Object.assign(c, { type: "school", top: "#fde68a", bottom: "#1e40af", h: .56, bag: null, stoop: 0, speed: 1, child: null, hair: c.female ? "plaits" : "short", tie: null }); return c; };
-const PEOPLE = Array.from({ length: 100 }, (_, i) => makePerson(i + 1));
-const CREW = Object.assign(makePerson(999), { type: "man", female: false, top: "#f4a6bd", bottom: "#2b2f36", long: false, bag: null, hair: "short", moustache: false, stoop: 0, h: 1 });
-
-// one leg / arm, as two tapered strokes; returns the end point
-function limb(g, x0, y0, a1, l1, a2, l2, w, col) {
-  const x1 = x0 + Math.sin(a1) * l1, y1 = y0 + Math.cos(a1) * l1, x2 = x1 + Math.sin(a2) * l2, y2 = y1 + Math.cos(a2) * l2;
-  g.strokeStyle = col; g.lineCap = "round"; g.lineJoin = "round";
-  g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-  g.lineWidth = w * .82; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-  return [x1, y1, x2, y2];
-}
-const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = v => Math.max(0, Math.min(255, Math.round(v * f)));
-  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
-
-// mode: "walk" | "stand" | "ride";  ph: walk phase (radians);  px: drawn size in screen pixels (decides detail)
-function drawPerson(g, x, y, H, P, ph, mode, dir, px = 30) {
-  const u = H / 100, walk = mode === "walk", ride = mode === "ride", sp = Math.sin(ph);
-  const isSaree = P.type === "saree" || P.saree, isSalwar = P.type === "salwar" || P.type2 === "salwar";
-  const kid = P.type === "school", bw = P.bulk;
-  g.save(); g.translate(x, y); g.scale(dir * u, u);
-  if (!ride) { g.fillStyle = "rgba(0,0,0,.24)"; g.beginPath(); g.ellipse(0, 0, 14 + Math.abs(sp) * 5, 3, 0, 0, 6.283); g.fill(); }
-  if (ride) g.translate(0, 47);
-  else g.translate(0, walk ? -1.3 * Math.cos(2 * ph) - .6 : 0);
-  const HIP = -47, SH = -79;
-  const legCol = kid ? P.skin : isSalwar ? P.bottom : P.bottom || P.top;
-  const swing = walk ? .44 * sp * (P.type === "elder" ? .7 : 1) : 0;
-  const kneeOf = ph2 => walk ? .08 + .6 * Math.max(0, Math.cos(ph2)) * (Math.sin(ph2) > -0.2 ? 1 : .3) : .03;
-  const leg = (th, kb, near) => {
-    let a1 = th, a2 = th - kb;
-    if (ride) { a1 = 1.42; a2 = .25; }
-    const col = near ? legCol : shade(legCol.startsWith("#") ? legCol : "#444444", .82);
-    const e = limb(g, 0, HIP, a1, 23, a2, 22, (isSalwar ? 9 : 7.5) * bw, isSaree ? "rgba(0,0,0,0)" : col);
-    if (kid && !isSaree) { g.strokeStyle = P.bottom; g.lineWidth = 8.5; g.beginPath(); g.moveTo(0, HIP); g.lineTo((e[0]) * .55, HIP + (e[1] - HIP) * .55); g.stroke();
-      g.strokeStyle = "#f8fafc"; g.lineWidth = 5; g.beginPath(); g.moveTo(e[2] + (e[0] - e[2]) * .25, e[3] + (e[1] - e[3]) * .25); g.lineTo(e[2], e[3]); g.stroke(); }
-    // foot: shoe or sandal, toe pointing forward
-    const fa = walk ? Math.max(-.35, Math.min(.35, -(a2) * .6)) : 0;
-    g.save(); g.translate(e[2], e[3]); g.rotate(ride ? 0 : fa);
-    g.fillStyle = near ? P.shoe : shade(P.shoe, .7);
-    g.beginPath(); g.moveTo(-3, -2.5); g.lineTo(6, -2.2); g.quadraticCurveTo(10, -1.4, 10, 1.2); g.lineTo(-3.4, 1.4); g.closePath(); g.fill();
-    if (P.female && !kid) { g.fillStyle = P.skin; g.fillRect(0, -2.6, 6, 1.4); }
-    g.restore();
-  };
-  const ph2 = ph + Math.PI;
-  // back limbs first
-  const backArm = () => {
-    let a = walk ? .36 * sp : .05, b = .25;
-    if (P.bag === "suitcase" && walk) { a = -.55; b = -.1; }
-    if (ride) { a = 1.25; b = .15; }
-    const sleeve = P.long || isSalwar || P.type === "officeW" ? P.top : null;
-    const e = limb(g, -1, SH + 2, a, 16, a + b, 15, 5.6 * bw, shade(sleeve || P.skin, .8));
-    if (!sleeve) { g.strokeStyle = shade(P.top, .8); g.lineWidth = 6.4 * bw; g.beginPath(); g.moveTo(-1, SH + 2); g.lineTo(-1 + Math.sin(a) * 8, SH + 2 + Math.cos(a) * 8); g.stroke(); }
-    g.fillStyle = shade(P.skin, .85); g.beginPath(); g.arc(e[2], e[3], 2.6, 0, 6.283); g.fill();
-    return e;
-  };
-  g.save();
-  // stoop: the upper body leans forward from the hips
-  const lean = (P.stoop || 0) + (walk ? .04 : 0) + (ride ? .12 : 0);
-  if (!isSaree) leg(-swing, kneeOf(ph2), false);
-  const bA = backArm();
-  if (P.bag === "suitcase") {                                                       // wheeled suitcase pulled behind
-    g.strokeStyle = "#9ca3af"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(bA[2], bA[3]); g.lineTo(-27, -30); g.stroke();
-    g.fillStyle = P.bagC; g.beginPath(); g.roundRect(-36, -31, 13, 27, 2.5); g.fill();
-    g.strokeStyle = "rgba(255,255,255,.18)"; g.lineWidth = 1; [-32.5, -28.5].forEach(sx => { g.beginPath(); g.moveTo(sx, -29); g.lineTo(sx, -6); g.stroke(); });
-    g.fillStyle = "#111"; g.beginPath(); g.arc(-33, -2.2, 2.2, 0, 6.283); g.arc(-26, -2.2, 2.2, 0, 6.283); g.fill();
-  }
-  if (!isSaree) leg(swing, kneeOf(ph), true);
-  else {                                                                            // saree: only the feet show under the drape
-    const f = walk ? sp * 4 : 0;
-    g.fillStyle = P.skin; g.fillRect(-1 - f, -4, 5, 3); g.fillRect(1 + f, -4, 5, 3);
-    g.fillStyle = "#5b3a29"; g.beginPath(); g.ellipse(2 - f, -.6, 5, 1.6, 0, 0, 6.283); g.ellipse(4 + f, -.6, 5, 1.6, 0, 0, 6.283); g.fill();
-  }
-  // upper body (rotated by the lean, around the hip)
-  g.translate(0, HIP); g.rotate(lean); g.translate(0, -HIP);
-  if (P.bag === "backpack" || P.bag === "schoolbag") {
-    const big = P.bag === "schoolbag" ? 1.15 : 1;
-    g.fillStyle = P.bagC; g.beginPath(); g.roundRect(-15 * big, SH + 3, 10 * big, 25 * big, 3.5); g.fill();
-    g.fillStyle = shade(P.bagC, .75); g.beginPath(); g.roundRect(-16.5 * big, SH + 14, 4, 11 * big, 2); g.fill();
-    g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(-14 * big, SH + 6, 7 * big, 1.2);
-  }
-  // torso
-  const W = 7 * bw;
-  g.fillStyle = P.top;
-  if (isSaree) {
-    // pleated drape from waist to ankles, swaying with the stride
-    const sw = walk ? sp * 2.5 : 0;
-    const skirt = new Path2D(`M${-W} ${HIP - 6} L${W - 1} ${HIP - 6} L${W + 4 + sw} -3 Q0 1 ${-W - 4 + sw} -3 Z`);
-    g.fillStyle = P.skirt; g.fill(skirt);
-    g.save(); g.clip(skirt); g.fillStyle = P.border; g.fillRect(-20, -8, 40, 5);
-    g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = .9; [1.5, 3.5, 5.5].forEach(px2 => { g.beginPath(); g.moveTo(px2, HIP - 4); g.lineTo(px2 + 1.5 + sw * .4, -4); g.stroke(); });
-    g.restore();
-    g.fillStyle = P.skin; g.fillRect(-W + 1, HIP - 13, 2 * W - 2, 8);                // midriff
-    g.fillStyle = P.top; g.beginPath(); g.roundRect(-W, SH, 2 * W, 17, [5, 5, 2, 2]); g.fill();   // blouse
-  } else if (isSalwar) {
-    const sw = walk ? sp * 1.6 : 0;
-    g.beginPath(); g.moveTo(-W, SH + 1); g.quadraticCurveTo(0, SH - 2.5, W - .5, SH + 1); g.lineTo(W + 3 + sw, -27); g.lineTo(-W - 3 + sw, -27); g.closePath(); g.fill();
-    g.fillStyle = "rgba(255,255,255,.22)"; for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { g.beginPath(); g.arc(-4 + j * 4 + (i % 2) * 2, SH + 9 + i * 9, .8, 0, 6.283); g.fill(); }
-    g.strokeStyle = shade(P.top, .7); g.lineWidth = .8; g.beginPath(); g.moveTo(W + 1, -40); g.lineTo(W + 3 + sw, -27); g.stroke();   // side slit
-  } else {
-    const len = P.type === "officeW" ? HIP + 4 : HIP + 2;
-    g.beginPath(); g.moveTo(-W, SH + 1.5); g.quadraticCurveTo(0, SH - 2.5, W - .5, SH + 1.5); g.lineTo(W - .5, len); g.lineTo(-W + .5, len); g.closePath(); g.fill();
-    g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(-W, SH + 1.5, 3, len - SH - 1.5);    // shadow side
-    if (P.long && P.type !== "elder") { g.fillStyle = "rgba(0,0,0,.25)"; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(4.6, SH + 7 + i * 7, .7, 0, 6.283); g.fill(); } }
-    if (P.belt) { g.fillStyle = "#1c1917"; g.fillRect(-W + .5, HIP, 2 * W - 1, 2.4); g.fillStyle = "#b8a16a"; g.fillRect(3, HIP + .2, 2, 2); }
-    if (P.tie) { g.fillStyle = P.tie; g.beginPath(); g.moveTo(4, SH + 2); g.lineTo(5.6, SH + 2); g.lineTo(6, SH + 14); g.lineTo(4.6, SH + 16); g.lineTo(3.6, SH + 14); g.fill(); }
-    if (P.type === "elder" && !P.female) { g.fillStyle = P.top; g.beginPath(); g.moveTo(-W, HIP); g.lineTo(W, HIP); g.lineTo(W + 2, -30); g.lineTo(-W - 2, -30); g.fill(); }   // kurta
-  }
-  // collar
-  if (P.long || P.type === "man") { g.fillStyle = shade(P.top, .85); g.beginPath(); g.moveTo(-1, SH - 1); g.lineTo(4, SH - 1.5); g.lineTo(2.6, SH + 4); g.fill(); }
-  // neck and head
-  g.fillStyle = P.skin; g.fillRect(-1.6, SH - 7, 4.6, 8);
-  const hx = 1.2, hy = -91;
-  const hairB = P.hairC;
-  if (P.hair === "long" || P.hair === "braid" || P.hair === "plaits") {             // hair falling behind the head
-    g.fillStyle = hairB; g.beginPath(); g.moveTo(hx - 5, hy - 6); g.quadraticCurveTo(hx - 11, hy + 4, hx - 9, P.hair === "long" ? hy + 22 : hy + 12);
-    g.lineTo(hx - 3, hy + 10); g.closePath(); g.fill();
-    if (P.hair === "braid" || P.hair === "plaits") { g.strokeStyle = hairB; g.lineWidth = 3; g.beginPath(); g.moveTo(hx - 8, hy + 8);
-      g.quadraticCurveTo(hx - 10 - (walk ? sp : 0), hy + 20, hx - 8.5 - (walk ? sp * 1.5 : 0), hy + (P.hair === "plaits" ? 22 : 34)); g.stroke(); }
-  }
-  g.fillStyle = hairB; g.beginPath(); g.ellipse(hx - 1.4, hy - .6, 6.6, 7, 0, 0, 6.283); g.fill();            // back of the head
-  g.fillStyle = P.skin; g.beginPath(); g.ellipse(hx + 1.2, hy + .8, 5.4, 6.4, 0, 0, 6.283); g.fill();          // face
-  g.beginPath(); g.moveTo(hx + 6.2, hy - .5); g.lineTo(hx + 8, hy + 2.6); g.lineTo(hx + 6, hy + 3.2); g.fill();   // nose
-  g.fillStyle = shade(P.skin, .8); g.beginPath(); g.ellipse(hx - 1.6, hy + 1.2, 1.4, 2.1, 0, 0, 6.283); g.fill();   // ear
-  if (P.hair !== "bald") { g.fillStyle = hairB; g.beginPath(); g.ellipse(hx + .4, hy - 4.6, 6.4, 3.4, -.15, 0, 6.283); g.fill();   // top of the hair
-    if (P.hair === "side") { g.beginPath(); g.ellipse(hx + 4, hy - 4.8, 3.6, 2.2, .3, 0, 6.283); g.fill(); } }
-  if (P.hair === "bun") { g.beginPath(); g.arc(hx - 7.4, hy - 3, 3.2, 0, 6.283); g.fill(); }
-  if (px > 18) {                                                                    // face detail only when big enough to read
-    g.fillStyle = "#1a1310"; g.beginPath(); g.ellipse(hx + 4.2, hy - .2, .9, 1.1, 0, 0, 6.283); g.fill();
-    g.strokeStyle = shade(P.skin, .6); g.lineWidth = .7; g.beginPath(); g.moveTo(hx + 3.2, hy + 4.6); g.lineTo(hx + 5.4, hy + 4.4); g.stroke();
-    if (P.moustache) { g.strokeStyle = hairB; g.lineWidth = 1.3; g.beginPath(); g.moveTo(hx + 3.4, hy + 3.4); g.lineTo(hx + 6.4, hy + 3.2); g.stroke(); }
-    if (P.bindi) { g.fillStyle = "#c81e1e"; g.beginPath(); g.arc(hx + 5.6, hy - 3.4, .65, 0, 6.283); g.fill(); }
-  }
-  if (ride) { g.fillStyle = P.helmet || "#1f2937"; g.beginPath(); g.ellipse(hx, hy - 1.5, 7.6, 7.4, 0, Math.PI * .95, Math.PI * 2.15); g.fill();
-    g.fillStyle = "rgba(20,30,40,.75)"; g.fillRect(hx + 3, hy - 2.5, 4.6, 4); }
-  // dupatta / pallu over the shoulder
-  if (isSalwar && P.scarf) { const fl = walk ? Math.sin(ph * .5) * 2 : 0;
-    g.strokeStyle = P.scarf; g.lineWidth = 3.4; g.lineCap = "round"; g.beginPath(); g.moveTo(5, SH + 1); g.quadraticCurveTo(-2, SH - 1, -8, SH + 3);
-    g.quadraticCurveTo(-13 - fl, SH + 18, -10 - fl, SH + 30); g.stroke(); }
-  if (isSaree) { const fl = walk ? Math.sin(ph * .5) * 2 : 0;
-    g.fillStyle = P.skirt; g.beginPath(); g.moveTo(5.5, SH); g.lineTo(-W - 1, HIP - 6); g.lineTo(-W + 3, HIP - 6); g.lineTo(6.8, SH + 4); g.fill();
-    g.beginPath(); g.moveTo(-5, SH); g.quadraticCurveTo(-14 - fl, SH + 14, -12 - fl, SH + 34); g.lineTo(-7 - fl, SH + 33); g.quadraticCurveTo(-8, SH + 12, -1, SH); g.fill();
-    g.fillStyle = P.border; g.fillRect(-12.6 - fl, SH + 31, 5.4, 2.2); }
-  if (P.bag === "handbag") {                                                         // strap across, bag at the back hip
-    g.strokeStyle = shade(P.bagC, .7); g.lineWidth = 1.1; g.beginPath(); g.moveTo(3, SH + 1); g.lineTo(-7, HIP - 4); g.stroke();
-    g.fillStyle = P.bagC; g.beginPath(); g.roundRect(-12, HIP - 8, 9, 8, 2); g.fill(); g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(-11, HIP - 6.5, 7, .8);
-  }
-  if (P.bag === "backpack" || P.bag === "schoolbag") { g.strokeStyle = shade(P.bagC, .6); g.lineWidth = 1.8; g.beginPath(); g.moveTo(-3, SH + 1); g.quadraticCurveTo(3, SH + 6, -2, SH + 18); g.stroke(); }
-  // front arm last
-  let fa = walk ? -.36 * sp : -.05, fb = .3;
-  if (P.bag === "stick") { fa = walk ? .35 + .1 * sp : .3; fb = .1; }
-  if (P.bag === "briefcase" || P.bag === "shopping") { fa = walk ? -.22 * sp : 0; fb = .08; }
-  if (ride) { fa = 1.15; fb = .2; }
-  const sleeve = P.long || isSalwar || P.type === "officeW" || P.type === "elder" ? P.top : null;
-  const fe = limb(g, 1, SH + 2, fa, 16, fa + fb, 15, 5.8 * bw, sleeve || P.skin);
-  if (!sleeve) { g.strokeStyle = P.top; g.lineWidth = 6.8 * bw; g.beginPath(); g.moveTo(1, SH + 2); g.lineTo(1 + Math.sin(fa) * 8, SH + 2 + Math.cos(fa) * 8); g.stroke(); }
-  g.fillStyle = P.skin; g.beginPath(); g.arc(fe[2], fe[3], 2.7, 0, 6.283); g.fill();
-  if (P.bag === "shopping") { g.strokeStyle = "#e5e7eb"; g.lineWidth = .8; g.beginPath(); g.moveTo(fe[2] - 2, fe[3] + 1); g.lineTo(fe[2], fe[3] + 4); g.lineTo(fe[2] + 2, fe[3] + 1); g.stroke();
-    g.fillStyle = P.type === "saree" ? "#f59e0b" : "#16a34a"; g.beginPath(); g.roundRect(fe[2] - 4.5, fe[3] + 4, 9, 11, 1.5); g.fill(); }
-  if (P.bag === "briefcase") { g.fillStyle = "#3f2a1d"; g.beginPath(); g.roundRect(fe[2] - 6, fe[3] + 2.5, 12, 9, 1.5); g.fill(); g.fillStyle = "#b8a16a"; g.fillRect(fe[2] - .8, fe[3] + 4.5, 1.6, 1.2); }
-  if (P.bag === "stick") { g.strokeStyle = "#5b3a1e"; g.lineWidth = 2; g.lineCap = "round";
-    g.beginPath(); g.moveTo(fe[2], fe[3] + 1); g.lineTo(fe[2] + 4 + (walk ? sp * 3 : 0), -2); g.stroke(); }
-  g.restore();
-  g.restore();
-}
-
-// ── vehicles: 100 units long, ground at y = 0, facing +x ──
-function wheel(g, cx, cy, r, rot, rim, spokes, tyre = .28) {
-  g.fillStyle = "#121314"; g.beginPath(); g.arc(cx, cy, r, 0, 6.283); g.fill();
-  g.fillStyle = "#26282b"; g.beginPath(); g.arc(cx, cy, r * .93, 0, 6.283); g.fill();
-  const ri = r * (1 - tyre);
-  g.fillStyle = rim; g.beginPath(); g.arc(cx, cy, ri, 0, 6.283); g.fill();
-  g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.arc(cx, cy, ri * .82, 0, 6.283); g.fill();
-  g.strokeStyle = rim; g.lineCap = "round";
-  if (spokes > 8) { g.lineWidth = r * .03; for (let i = 0; i < spokes; i++) { const a = rot + i * 6.283 / spokes; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * ri * .85, cy + Math.sin(a) * ri * .85); g.stroke(); } }
-  else { g.lineWidth = ri * .24; for (let i = 0; i < spokes; i++) { const a = rot + i * 6.283 / spokes; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * ri * .8, cy + Math.sin(a) * ri * .8); g.stroke(); } }
-  g.fillStyle = "#9ca3af"; g.beginPath(); g.arc(cx, cy, ri * .22, 0, 6.283); g.fill();
-}
-function gloss(g, path, y0, y1, a = .3) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(.5, "rgba(255,255,255,0)"); gr.addColorStop(1, "rgba(0,0,0,.18)"); g.fillStyle = gr; g.fill(path); }
-
-function drawCar(g, model, c, rot, driver) {
-  const suv = model === "suv", sedan = model === "sedan";
-  const lift = suv ? 3 : 0, wr = suv ? 10.5 : 9.4, wy = -wr;
-  g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(0, 0, 50, 3, 0, 0, 6.283); g.fill();
-  const roof = suv ? -47 : sedan ? -38.5 : -40, belt = suv ? -31 : -27;
-  const body = new Path2D(sedan
-    ? `M-50 ${-8 - lift} L-50 -22 Q-49 -27 -44 -28 L-31 -28 L-22 -37 Q-20 ${roof} -16 ${roof} L8 ${roof} Q12 ${roof} 15 -36 L27 -27 Q43 -25 48 -22 Q50 -19 50 -13 L49 -8 Q47 -6 44 -6 L-46 -6 Q-50 -6 -50 -8 Z`
-    : `M-50 ${-9 - lift} L-50 ${-23 - lift} Q-49 ${-31 - lift} -45 ${-34 - lift} L-41 ${roof + 2} Q-39 ${roof} -34 ${roof} L${suv ? 14 : 10} ${roof} Q${suv ? 19 : 15} ${roof} ${suv ? 22 : 18} ${roof + 3} L${suv ? 32 : 30} ${belt} Q${suv ? 46 : 44} ${belt + 2} 49 ${belt + 5} Q50 ${belt + 9} 50 ${-13 - lift} L49 ${-8 - lift} Q47 ${-6 - lift} 44 ${-6 - lift} L-46 ${-6 - lift} Q-50 ${-6 - lift} -50 ${-9 - lift} Z`);
-  g.fillStyle = c; g.fill(body); gloss(g, body, roof, -6);
-  // glass with seats and the driver behind it
-  const glass = new Path2D(sedan
-    ? `M-28 -28 L-20 -36 Q-18 -37.2 -15 -37.2 L8 -37.2 Q11 -37.2 13.5 -35 L23 -28 Z`
-    : `M-42 ${belt - 1} L-38 ${roof + 2.6} Q-36 ${roof + 1.4} -33 ${roof + 1.4} L${suv ? 13.5 : 9.5} ${roof + 1.4} Q${suv ? 17 : 13.5} ${roof + 1.4} ${suv ? 20 : 16} ${roof + 3.6} L${suv ? 28 : 26} ${belt} Z`);
-  const gg = g.createLinearGradient(0, roof, 0, belt); gg.addColorStop(0, "#1c2a38"); gg.addColorStop(1, "#45607a");
-  g.fillStyle = gg; g.fill(glass);
-  g.save(); g.clip(glass);
-  g.fillStyle = "#2b2f36"; [[-24, 1], [2, 1]].forEach(([sx]) => { g.beginPath(); g.roundRect(sx, belt - 9, 5, 9, 2); g.fill(); });
-  if (driver) { g.fillStyle = "#8a5a3a"; g.beginPath(); g.arc(9, belt - 6.5, 3.2, 0, 6.283); g.fill(); g.fillStyle = "#1a1410"; g.beginPath(); g.arc(8.4, belt - 8, 3, Math.PI, 6.283); g.fill(); }
-  g.fillStyle = "rgba(255,255,255,.18)"; g.beginPath(); g.moveTo(-30, roof); g.lineTo(-22, roof); g.lineTo(-34, belt); g.lineTo(-40, belt); g.fill();
-  g.restore();
-  g.fillStyle = c; g.fillRect(sedan ? -6 : -7, roof + 1, 2.8, belt - roof);          // B-pillar
-  // doors, handles, mirror, lamps, bumpers
-  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = .6;
-  [sedan ? -6 : -7, sedan ? 20 : suv ? 24 : 20].forEach(dx => { g.beginPath(); g.moveTo(dx, belt); g.lineTo(dx + 1, -9 - lift); g.stroke(); });
-  if (!sedan) { g.beginPath(); g.moveTo(-30, belt); g.lineTo(-30, -9 - lift); g.stroke(); }
-  g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(-2, belt + 3, 4, 1.1); g.fillRect(-25, belt + 3, 4, 1.1);
-  g.fillStyle = shade(c, .7); g.beginPath(); g.moveTo(20, belt); g.lineTo(26, belt - 1); g.lineTo(26, belt + 3); g.lineTo(21, belt + 3); g.fill();   // mirror
-  g.fillStyle = "#fff7d6"; g.beginPath(); g.moveTo(44, -24 - lift); g.lineTo(49.5, -22 - lift); g.lineTo(49.6, -18 - lift); g.lineTo(44, -19 - lift); g.fill();
-  g.fillStyle = "#c81e1e"; g.fillRect(-50, -24 - lift, 3, 5);
-  g.fillStyle = suv ? "#1f2226" : "rgba(0,0,0,.4)"; g.fillRect(-50, -11 - lift, 100, suv ? 5 : 3.5);
-  if (suv) { g.fillStyle = "#1f2226"; g.fillRect(-36, roof - 2, 46, 1.6);              // roof rails
-    [-30, 30].forEach(cx => { g.beginPath(); g.arc(cx, wy, wr + 3.2, Math.PI, 6.283); g.fill(); }); }
-  else { g.fillStyle = "#111"; [-31, 31].forEach(cx => { g.beginPath(); g.arc(cx, wy, wr + 1.8, Math.PI, 6.283); g.fill(); }); }
-  [-31, 31].forEach(cx => wheel(g, cx, wy, wr, rot, suv ? "#b8bec6" : "#c9cdd2", 5));
-}
-function drawAuto(g, c, rot, driver) {
-  g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(0, 0, 50, 3, 0, 0, 6.283); g.fill();
-  const black = "#17181b";
-  // canopy: black hood with a yellow top, open side for passengers
-  const hood = new Path2D("M-50 -24 L-50 -60 Q-49 -68 -41 -68 L26 -68 Q32 -67 34 -62 L36 -50 L28 -50 L27 -60 L-38 -60 L-38 -24 Z");
-  g.fillStyle = black; g.fill(hood); gloss(g, hood, -68, -24, .18);
-  g.fillStyle = c; g.beginPath(); g.moveTo(-49, -64); g.quadraticCurveTo(-48, -70, -40, -70); g.lineTo(27, -70); g.quadraticCurveTo(33, -69, 34, -64); g.lineTo(-49, -64); g.fill();
-  g.fillStyle = "#5b3a29"; g.beginPath(); g.roundRect(-38, -38, 28, 8, 2); g.fill(); g.beginPath(); g.roundRect(-38, -56, 6, 22, 2); g.fill();   // passenger seat
-  g.fillStyle = "#3a2a20"; g.beginPath(); g.roundRect(-2, -36, 12, 6, 2); g.fill();          // driver seat
-  // body tub, front cowl, windscreen
-  const tub = new Path2D("M-50 -12 L-50 -26 L-38 -26 L-36 -30 L-10 -30 L-8 -22 L26 -22 Q32 -24 34 -36 L37 -50 Q44 -48 46 -36 L47 -12 Q46 -9 42 -9 L-46 -9 Q-50 -9 -50 -12 Z");
-  g.fillStyle = black; g.fill(tub); gloss(g, tub, -50, -9, .22);
-  g.fillStyle = c; g.beginPath(); g.moveTo(34, -36); g.lineTo(37, -50); g.lineTo(42, -49); g.lineTo(39, -35); g.fill();   // yellow cowl stripe
-  g.fillStyle = "rgba(170,200,220,.55)"; g.beginPath(); g.moveTo(27, -60); g.lineTo(34, -61); g.lineTo(37, -51); g.lineTo(30, -50); g.fill();
-  g.strokeStyle = "#2a2c30"; g.lineWidth = 1; g.beginPath(); g.moveTo(-8, -60); g.lineTo(-8, -30); g.stroke();
-  if (driver) { g.fillStyle = "#8a5a3a"; g.beginPath(); g.arc(5, -46, 3.6, 0, 6.283); g.fill(); g.fillStyle = "#e5e7eb"; g.beginPath(); g.roundRect(1, -42, 8, 10, 2.5); g.fill();
-    g.fillStyle = "#1a1410"; g.beginPath(); g.arc(4.4, -47.5, 3.4, Math.PI, 6.283); g.fill(); }
-  g.fillStyle = "#fff7d6"; g.beginPath(); g.arc(44.5, -30, 2.6, 0, 6.283); g.fill();
-  g.fillStyle = "#c81e1e"; g.fillRect(-50, -22, 2, 5);
-  g.fillStyle = black; g.beginPath(); g.arc(40, -9, 11.5, Math.PI, 6.283); g.fill();          // front mudguard
-  wheel(g, 40, -8.5, 8.5, rot, "#9ca3af", 5); wheel(g, -30, -8.5, 8.5, rot, "#9ca3af", 5);
-}
-function drawMoto(g, model, c, rot) {
-  g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(0, 0, 48, 3, 0, 0, 6.283); g.fill();
-  const spokes = model === "commuter" ? 18 : 5, rim = model === "sport" ? "#e5e7eb" : model === "naked" ? "#f97316" : "#c9cdd2";
-  wheel(g, -33, -16, 16, rot, rim, spokes, .22); wheel(g, 34, -16, 16, rot, rim, spokes, .22);
-  g.strokeStyle = "#2a2c30"; g.lineWidth = 3; g.beginPath(); g.moveTo(-33, -16); g.lineTo(-6, -24); g.stroke();      // swing arm
-  g.strokeStyle = "#7c7f85"; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-28, -22); g.lineTo(-20, -44); g.stroke();  // rear shock
-  g.strokeStyle = "#b8bcc2"; g.lineWidth = .9; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(-27.4 + i * 1.5, -25 - i * 3.7); g.lineTo(-24 + i * 1.5, -27 - i * 3.7); g.stroke(); }
-  g.fillStyle = "#585c62"; g.beginPath(); g.roundRect(-8, -36, 22, 20, 3); g.fill();                                // engine
-  g.strokeStyle = "#7d8187"; g.lineWidth = .8; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(-6, -32 + i * 4); g.lineTo(12, -32 + i * 4); g.stroke(); }
-  const ex = g.createLinearGradient(0, -24, 0, -14); ex.addColorStop(0, "#f3f4f6"); ex.addColorStop(1, "#8b9096");
-  g.strokeStyle = "#9ca3af"; g.lineWidth = 2.6; g.beginPath(); g.moveTo(8, -16); g.quadraticCurveTo(-5, -12, -22, -16); g.stroke();
-  g.fillStyle = ex; g.beginPath(); g.roundRect(model === "sport" ? -30 : -45, -22, model === "sport" ? 14 : 24, 6, 3); g.fill();   // exhaust
-  g.strokeStyle = "#c9cdd2"; g.lineWidth = 3.2; g.beginPath(); g.moveTo(34, -16); g.lineTo(25, -56); g.stroke();   // front fork
-  if (model === "sport") {
-    const fair = new Path2D("M16 -64 L30 -66 Q40 -58 42 -44 L36 -30 L14 -26 L8 -40 Z");
-    g.fillStyle = c; g.fill(fair); gloss(g, fair, -66, -26);
-    g.fillStyle = "rgba(150,180,210,.6)"; g.beginPath(); g.moveTo(18, -64); g.lineTo(28, -72); g.lineTo(32, -66); g.fill();
-    g.fillStyle = "#fff7d6"; g.beginPath(); g.ellipse(39, -52, 2.4, 3.4, .4, 0, 6.283); g.fill();
-    g.fillStyle = "#e5e7eb"; g.beginPath(); g.moveTo(14, -36); g.lineTo(30, -40); g.lineTo(26, -32); g.fill();
-  }
-  const tank = new Path2D(model === "sport" ? "M-4 -48 L2 -60 L18 -62 L20 -48 L4 -44 Z" : "M-4 -46 Q-2 -56 6 -57 L20 -56 Q26 -53 24 -46 L4 -42 Z");
-  g.fillStyle = c; g.fill(tank); gloss(g, tank, -60, -42, .45);
-  const side = new Path2D("M-26 -44 L-6 -46 L2 -34 L-12 -30 L-24 -36 Z");
-  g.fillStyle = model === "commuter" ? c : "#2a2c30"; g.fill(side);
-  if (model === "commuter") { g.strokeStyle = "rgba(255,255,255,.65)"; g.lineWidth = .9; g.beginPath(); g.moveTo(-22, -40); g.quadraticCurveTo(-10, -44, 0, -38); g.stroke(); }
-  g.fillStyle = "#151617"; g.beginPath(); g.roundRect(model === "sport" ? -34 : -38, model === "sport" ? -54 : -51, model === "sport" ? 30 : 36, 6, 3); g.fill();   // seat
-  g.fillStyle = c; g.beginPath(); g.moveTo(-48, model === "sport" ? -56 : -46); g.lineTo(-30, -50); g.lineTo(-30, -44); g.lineTo(-46, -42); g.fill();   // tail
-  g.fillStyle = "#e11d48"; g.fillRect(-49, model === "sport" ? -55 : -46, 3, 2.4);
-  g.strokeStyle = c; g.lineWidth = 3.6; g.lineCap = "round"; g.beginPath(); g.arc(34, -16, 19, Math.PI * 1.08, Math.PI * 1.62); g.stroke();   // front fender
-  if (model !== "sport") {
-    g.fillStyle = "#d1d5db"; g.beginPath(); g.arc(30, -54, 5.4, 0, 6.283); g.fill();                              // headlight
-    g.fillStyle = "#fff7d6"; g.beginPath(); g.arc(31, -54, 4, 0, 6.283); g.fill();
-    if (model === "commuter") { g.fillStyle = shade(c, .8); g.beginPath(); g.moveTo(24, -60); g.lineTo(32, -64); g.lineTo(34, -58); g.fill(); }
-  }
-  g.strokeStyle = "#1f2226"; g.lineWidth = 2; g.beginPath(); g.moveTo(16, -62); g.lineTo(24, -64); g.stroke();      // handlebar
-  g.strokeStyle = "#5b5f65"; g.lineWidth = .9; g.beginPath(); g.moveTo(22, -64); g.lineTo(19, -74); g.stroke();       // mirror
-  g.fillStyle = "#2a2c30"; g.beginPath(); g.ellipse(18.4, -75.5, 3.4, 2.2, -.2, 0, 6.283); g.fill();
-}
-function drawScooter(g, model, c, rot) {
-  g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(0, 0, 48, 3, 0, 0, 6.283); g.fill();
-  const vespa = model === "vespa";
-  wheel(g, -34, -11.5, 11.5, rot, "#c9cdd2", 5, .3); wheel(g, 36, -11.5, 11.5, rot, model === "maxi" ? "#9ca3af" : "#c9cdd2", 5, .3);
-  g.fillStyle = "#4b4f55"; g.beginPath(); g.roundRect(-34, -26, 30, 12, 4); g.fill();                              // engine / variator
-  g.fillStyle = "#2a2c30"; g.fillRect(-2, -16, 26, 4);                                                               // floorboard
-  const rear = new Path2D(vespa ? "M-50 -26 Q-52 -46 -32 -48 L-6 -46 Q-2 -34 -6 -24 Q-14 -16 -30 -16 Q-48 -16 -50 -26 Z"
-                                 : "M-50 -28 Q-50 -46 -30 -47 L-2 -46 L2 -26 L-10 -18 L-40 -16 Q-50 -18 -50 -28 Z");
-  g.fillStyle = c; g.fill(rear); gloss(g, rear, -48, -16, .4);
-  if (!vespa) { g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = .9; g.beginPath(); g.moveTo(-40, -30); g.quadraticCurveTo(-22, -40, -6, -36); g.stroke(); }
-  else { g.strokeStyle = "#e5e7eb"; g.lineWidth = .9; g.beginPath(); g.moveTo(-46, -27); g.quadraticCurveTo(-30, -21, -8, -24); g.stroke(); }
-  g.fillStyle = vespa ? "#7a5d3a" : "#151617"; g.beginPath(); g.roundRect(-44, -53, 42, 7, 3.4); g.fill();          // seat
-  g.strokeStyle = "#c9cdd2"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-50, -52); g.lineTo(-40, -50); g.stroke();  // grab rail
-  g.fillStyle = "#e11d48"; g.fillRect(-51, -36, 2.6, 4);
-  const apron = new Path2D(vespa ? "M20 -12 L26 -12 Q42 -34 34 -60 L28 -60 Q32 -36 20 -16 Z" : "M20 -12 L26 -12 Q40 -38 38 -58 L32 -60 Q30 -36 20 -16 Z");
-  g.fillStyle = c; g.fill(apron); gloss(g, apron, -60, -12);
-  g.strokeStyle = shade(c, .85); g.lineWidth = 4; g.lineCap = "round"; g.beginPath(); g.arc(36, -11.5, 14.5, Math.PI * 1.1, Math.PI * 1.7); g.stroke();   // front fender
-  g.strokeStyle = "#9ca3af"; g.lineWidth = 2.2; g.beginPath(); g.moveTo(36, -11.5); g.lineTo(33, -40); g.stroke();
-  g.fillStyle = vespa ? "#d1d5db" : c; g.beginPath(); g.moveTo(26, -64); g.lineTo(42, -66); g.lineTo(44, -59); g.lineTo(28, -58); g.fill();   // handlebar cowl
-  g.fillStyle = "#fff7d6"; if (vespa) { g.beginPath(); g.arc(40, -63, 3.4, 0, 6.283); g.fill(); } else { g.beginPath(); g.ellipse(41, -61.5, 3.4, 2.2, -.1, 0, 6.283); g.fill(); }
-  g.strokeStyle = "#1f2226"; g.lineWidth = 1.8; g.beginPath(); g.moveTo(24, -64); g.lineTo(30, -65); g.stroke();
-  g.strokeStyle = "#6b7280"; g.lineWidth = .9; g.beginPath(); g.moveTo(31, -65); g.lineTo(27, -76); g.stroke();
-  g.fillStyle = vespa ? "#d1d5db" : "#2a2c30"; g.beginPath(); g.ellipse(26.6, -77.5, 3.2, 2.2, -.2, 0, 6.283); g.fill();
-}
-// a vehicle item centred at (x, y = ground), L units long, facing dir; rider = person spec when someone rides it
-function drawVehicle(g, it, x, y, dir, rot, rider, px) {
-  const L = ITEM_W[it.k], f = L / 100;
-  g.save(); g.translate(x, y); g.scale(dir * f, f);
-  if (it.k === "car") drawCar(g, it.model, it.c, rot, rider);
-  else if (it.k === "auto") drawAuto(g, it.c, rot, true);
-  else if (it.model === "commuter" || it.model === "sport" || it.model === "naked") drawMoto(g, it.model, it.c, rot);
-  else drawScooter(g, it.model, it.c, rot);
-  if (rider && it.k === "bike") {
-    const sx = it.model === "sport" || it.model === "commuter" || it.model === "naked" ? -14 : -20;
-    drawPerson(g, sx, -52, 92, Object.assign({}, rider, { bag: null, child: null }), 0, "ride", 1, px);
-  }
-  g.restore();
-}
+const LOOKS = [0, 7, 1, 8, 6, 2, 9, 0, 10, 4, 5, 3, 19, 11, 12, 13, 14, 15, 16, 7];
+const PEOPLE = Array.from({ length: 100 }, (_, i) => { const look = LOOKS[(i * 7 + Math.floor(hsh(i + 500) * 3)) % LOOKS.length], c = look + (hsh(i + 900) < .5 ? 20 : 0), old = look === 13 || look === 14;
+  return { c, speed: old ? .8 : .93 + .14 * hsh(i + 70), child: (look === 16 || look === 19) && hsh(i + 33) < .7 ? { c: 18 + (i % 2) * 20 } : null }; });
+const CREW = { c: 17, speed: 1 };
 
 // ═══ Who and what is moving: vehicles driving on or off over the bow ramp, foot passengers, the quay crowd ═══
 const PH = 5;                                    // a grown-up's height in ferry units (a car is 10.5)
@@ -1261,7 +770,6 @@ const TIP = 72.4, PIER = -10.6;                  // ramp tip on the jetty, jetty
 const groundAt = x => x >= TIP ? PIER : x > 50 ? -10 + (x - 50) / (TIP - 50) * (PIER + 10) : -10;
 const smooth = k => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
 const DRIVE = { car: 6.2, auto: 5.6, bike: 4.4 }, WHEEL_R = { car: .99, auto: .56, bike: .62 }, Q_GAP = 1.4;
-const riderOf = j => Object.assign({}, PEOPLE[(j * 13 + 5) % 100], { helmet: ["#1f2937", "#b91c1c", "#f8fafc", "#1d4ed8", "#facc15"][j % 5] });
 // ease in, cruise, brake: fraction of the path covered after fraction u of the drive time
 function driveFrac(u) { // smooth: accelerate over the first quarter, brake over the last third
   u = Math.max(0, Math.min(1, u));
@@ -1285,7 +793,7 @@ function footStream(A, t, inbound, keep) {
     if (t < spawn || t > spawn + dist / vel || !keep(t - spawn)) continue;
     const d = vel * (t - spawn), x = inbound ? X0 - d : DOOR + d, dir = inbound ? -1 : 1;
     const fade = inbound ? Math.min(1, (x - DOOR) / 5) : Math.min(1, (x - DOOR) / 5);
-    const ph = d / (PH * P.h * .8) * 6.283;
+    const ph = d / (PH * .8) * 6.283;
     A.push({ P, x, y: groundAt(x) + .7, dir, walk: true, ph, z: 90 + (n % 3) * .1, alpha: fade });
     if (P.child) A.push({ P: P.child, x: x + dir * 1.3, y: groundAt(x) + 1.1, dir, walk: true, ph: ph * 1.6, z: 90.5, alpha: fade });
   }
@@ -1306,7 +814,7 @@ function cargoActors(deck, v, el, t, unloadMin) {
         const xs = TIP + 2 + len(it) / 2, p = driveFrac((el - start[j]) / DRIVE[it.k]), cx = xs - (xs - slot) * p;
         const turn = smooth((p - .72) / .28);
         A.push({ it, x: cx, y: groundAt(cx) + (it.y + 10) * turn, dir: -1, lane: turn, rot: (xs - slot) * p / WHEEL_R[it.k], z: turn > .5 ? it.z : deck.rows - .5,
-                 rider: it.k === "bike" ? riderOf(j) : null, driver: it.k !== "bike" });
+                 rider: it.k === "bike", driver: it.k !== "bike" });
         return;
       }
       let qx = TIP + 2;                                                          // waiting in line on the jetty
@@ -1314,7 +822,7 @@ function cargoActors(deck, v, el, t, unloadMin) {
       const prev = firstWait - 1;
       if (prev >= base) { const since = el - start[prev]; if (since < 2) qx += (len(order[prev]) + Q_GAP) * (1 - smooth(since / 2)); }
       if (qx > 128) return;
-      A.push({ it, x: qx + len(it) / 2, y: PIER, dir: -1, lane: 0, z: deck.rows + 1, rider: it.k === "bike" ? riderOf(j) : null, driver: it.k !== "bike" });
+      A.push({ it, x: qx + len(it) / 2, y: PIER, dir: -1, lane: 0, z: deck.rows + 1, rider: it.k === "bike", driver: it.k !== "bike" });
     });
     deck.people.slice(0, Math.round(v.k * deck.people.length)).forEach(p => A.push({ P: p.P, x: p.x, y: p.y, dir: p.dir, z: 80 }));
     footStream(A, t, true, ago => v.left + ago > 60);
@@ -1328,65 +836,244 @@ function cargoActors(deck, v, el, t, unloadMin) {
       if (u >= 1) return;                                                        // gone up the jetty
       const xe = TIP + 64, p = driveFrac(u), cx = slot + (xe - slot) * p, turn = smooth(p / .28);
       A.push({ it, x: cx, y: it.y + (groundAt(cx) - it.y) * turn, dir: 1, lane: 1 - turn, rot: (xe - slot) * p / WHEEL_R[it.k], z: turn < .5 ? it.z : deck.rows + .5,
-               rider: it.k === "bike" ? riderOf(j) : null, driver: it.k !== "bike" });
+               rider: it.k === "bike", driver: it.k !== "bike" });
     });
     deck.people.slice(0, Math.round((1 - v.k) * deck.people.length)).forEach(p => A.push({ P: p.P, x: p.x, y: p.y, dir: p.dir, z: 80 }));
     if (el > 4) footStream(A, t, false, ago => v.k - ago / (unloadMin * 60) < .85);
   }
   return A;
 }
-function drawActors(g, actors, pxPerUnit) {
+// ═══ Realistic scene: rendered 3D models (img/*.webp) over live water ═══
+// Ferry units: x along the ship, waterline y = 0, up is negative. The renders use the same units, so everything lines up.
+const SPR = {}, SPR_NAMES = ["hill_near", "hill_far", "pax_day", "pax_night", "sky_day", "sky_dawn", "sky_dusk", "sky_night", "quay_day", "quay_night",
+  "gang_back", "gang_front", "vf_day_back", "vf_day_front", "vf_night_back", "vf_night_front", "ramp_day", "ramp_night", "jet_day", "jet_night",
+  "top_day", "top_night", "people", "peopletop", "cars", "bikes", "carstop", "bikestop"];
+let sprLeft = SPR_NAMES.length, sprAsked = false;
+function loadSprites() {                                                           // fetched the first time a live scene is shown
+  if (sprAsked) return; sprAsked = true;
+  SPR_NAMES.forEach(n => { const im = new Image(); im.decoding = "async";
+    im.onload = () => { SPR[n] = im; if (reduced && heroReady()) frame(0); if (!--sprLeft) document.querySelectorAll(".voyage").forEach(f => { f.classList.remove("loading"); if (reduced) drawVoyage(f, 6.75); }); };
+    im.onerror = () => { const k = +(im.dataset.k || 0) + 1; im.dataset.k = k; setTimeout(() => { im.src = `img/${n}.webp?r=${k}`; }, Math.min(30, 1.5 * k) * 1000); };
+    im.src = `img/${n}.webp`; });
+}
+// light of the hour: the day renders are tinted for dawn and dusk; night has its own renders with the lamps on
+const themeNow = () => isNight(sceneMin) ? "night" : sceneMin < 420 ? "dawn" : sceneMin >= 1020 ? "dusk" : "day";
+const TINT = { dawn: "#f6cfb6", dusk: "#edc3a6", night: "#978a7a" }, HILL_TINT = { dawn: "#d9a994", dusk: "#a8706a", night: "#141c2b" };
+const TINTED = {};
+function lit(name, th, tints = TINT) {
+  const im = SPR[name], col = tints[th]; if (!col) return im;
+  const key = name + th; if (TINTED[key]) return TINTED[key];
+  const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext("2d");
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = "multiply"; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-in"; g.drawImage(im, 0, 0);
+  return TINTED[key] = c;
+}
+const plate = (name, th) => th === "night" ? SPR[name.replace("*", "night")] : lit(name.replace("*", "day"), th);
+let SHADOW = null;
+function shadow(g, x, y, rx, ry, a = .5) {
+  if (!SHADOW) { SHADOW = document.createElement("canvas"); SHADOW.width = SHADOW.height = 64; const s = SHADOW.getContext("2d"), r = s.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, "rgba(8,10,14,.95)"); r.addColorStop(.45, "rgba(8,10,14,.6)"); r.addColorStop(1, "rgba(8,10,14,0)"); s.fillStyle = r; s.fillRect(0, 0, 64, 64); }
+  const o = g.globalAlpha; g.globalAlpha = o * a; g.drawImage(SHADOW, x - rx, y - ry, rx * 2, ry * 2); g.globalAlpha = o;
+}
+
+// sky and forested hills, down to the horizon
+function drawBackdrop(g, w, h, hz, t, run, th, base = w) {                       // base: scale of the hills, as a scene width
+  const sk = SPR["sky_" + th], sw = Math.max(w * 2, hz * 5.5), sh = sw * sk.naturalHeight / sk.naturalWidth, so = (t * 1.1 + run * .02) % sw;
+  for (let x = -so; x < w; x += sw) g.drawImage(sk, x, hz - sh + 1, sw + 1, sh);
+  if (th === "night") STARS.forEach((s, i) => { g.globalAlpha = (.12 + .4 * hsh(i)) * (.6 + .4 * Math.sin(t * 1.1 + s.ph)); g.fillStyle = "#fff"; g.fillRect(s.x * w, s.y * hz * 1.15, s.r * .8, s.r * .8); });
+  g.globalAlpha = 1;
+  [["hill_far", 1.9, .10, .35], ["hill_near", 1.5, .25, .12]].forEach(([n, k, par, off]) => {
+    const im = lit(n, th, HILL_TINT), tw = base * k, ih = tw * im.height / im.width, o = (off * tw + run * par) % tw;
+    for (let x = -o; x < w; x += tw) g.drawImage(im, x, hz - ih * .978, tw + .5, ih);
+    if (th === "night" && n === "hill_near") for (let i = 0; i < 26; i++) {           // lights along the shore
+      const x = ((hsh(i + 3) * tw - o) % tw + tw) % tw; if (x > w) continue;
+      const y = hz - 2 - hsh(i + 40) * hsh(i + 9) * ih * .3; g.fillStyle = hsh(i) < .7 ? "rgba(255,206,130,.95)" : "rgba(225,238,255,.9)"; g.fillRect(x, y, 1.3, 1.3); shadowGlow(g, x + .6, y + .6, 6, .35);
+    }
+  });
+}
+let GLOW = null;
+function shadowGlow(g, x, y, r, a) {
+  if (!GLOW) { GLOW = document.createElement("canvas"); GLOW.width = GLOW.height = 64; const s = GLOW.getContext("2d"), q = s.createRadialGradient(32, 32, 0, 32, 32, 32);
+    q.addColorStop(0, "rgba(255,214,150,1)"); q.addColorStop(.3, "rgba(255,200,130,.35)"); q.addColorStop(1, "rgba(255,190,110,0)"); s.fillStyle = q; s.fillRect(0, 0, 64, 64); }
+  g.globalAlpha = a; g.drawImage(GLOW, x - r, y - r, r * 2, r * 2); g.globalAlpha = 1;
+}
+
+// ── water: waves computed per pixel on the graphics chip; it mirrors the sky, hills and ships painted into REFL ──
+const WATER_FS = `precision highp float;
+uniform sampler2D R; uniform vec2 px; uniform float t, run, U, eye, D, top, sp, face; uniform vec4 ship; uniform vec3 deep, shal, sky, foamC; varying vec2 q;
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float wave(vec2 p, float fp){                       // fp: size of one pixel on the water, so far waves fade instead of flickering
+  float h = 0.; vec2 d = p * vec2(.55, 1.);
+  h += 2.3 * ns(d * .055 + vec2(t * .10, t * .16)) * smoothstep(30., 9., fp);
+  h += 1.15 * ns(rot(.5) * d * .14 + vec2(-t * .22, t * .28)) * smoothstep(14., 4., fp);
+  h += .50 * ns(rot(-.7) * d * .36 + vec2(t * .45, t * .5)) * smoothstep(6., 1.6, fp);
+  h += .20 * ns(rot(1.1) * d * .9 + vec2(-t * .8, t * .9)) * smoothstep(2.4, .6, fp);
+  h += .075 * ns(rot(.2) * d * 2.1 + vec2(t * 1.3, -t * 1.1)) * smoothstep(1., .22, fp);
+  return h; }
+float fbm(vec2 p){ return .5 * ns(p) + .27 * ns(p * 2.1 + 7.) + .15 * ns(p * 4.3 + 3.) + .08 * ns(p * 8.7); }
+void main(){
+  float asp = px.y / px.x; vec2 s = vec2(q.x, 1. - q.y);          // s: 0..1 from the top left of the water
+  float xu = (s.x - .5) * U, yu = s.y * asp * U; vec3 col;
+  if (top > .5) {
+    vec2 p = vec2(xu, yu); float e = .12, fp = U / px.x;
+    float h = wave(p * 1.6, fp), hx = wave((p + vec2(e, 0)) * 1.6, fp) - h, hy = wave((p + vec2(0, e)) * 1.6, fp) - h; vec2 n = vec2(hx, hy) / e;
+    float l = dot(n, vec2(-.55, -.8)); float cl = fbm(p * .035 + t * .02);
+    col = mix(deep, shal, .35 + .45 * cl + .22 * l); col = mix(col, sky, clamp(.10 + .20 * l, 0., .5)); col += sky * pow(max(0., l * .62), 6.) * .5;
+  } else {
+    float y = max(yu, .02), z = eye * D / y, X = xu * z / D + run; vec2 p = vec2(X, z); float fpx = z / D * U / px.x, fpz = z * z / (eye * D) * U / px.x, fp = sqrt(fpx * fpz);
+    float e = max(.10, fp * .6), h = wave(p, fp), hx = (wave(p + vec2(e, 0), fp) - h) / e, hz = (wave(p + vec2(0, e), fp) - h) / e;
+    float g = eye / z, fade = 1. / (1. + z / 900.);
+    float c = clamp(g * 1.05 - hz * .42, .02, 1.), F = .03 + .97 * pow(1. - c, 4.2);
+    vec2 r = vec2(s.x + hx * .10 * fade * (.25 + g * 2.), s.y + hz * .34 * fade * (.30 + s.y));
+    r.y = r.y < 0. ? -r.y * .5 : r.y; r = clamp(r, .003, .997);
+    vec3 re = texture2D(R, vec2(r.x, 1. - r.y)).rgb;
+    float lum = clamp(.5 + hz * .38 + hx * .12, 0., 1.);
+    vec3 body = mix(deep, shal, lum * (.55 + .45 * fbm(p * .02)));
+    col = mix(body, re, clamp(F * .84 + .04, 0., .86));
+    col = mix(col, texture2D(R, vec2(s.x, .985)).rgb, .5 * smoothstep(1.6, 0., yu));
+    // foam: lapping at the hull, bow wave, and the wake opening behind the stern
+    float xs = (s.x * px.x - ship.x) / ship.z * face, ys = (s.y * px.y - ship.y) / ship.z;            // ship units: stern -L, bow +L
+    float L = ship.w, m = 0., f = fbm(vec2(xs * .55 - t * sp * 7. * (run > 0. ? 1. : .25), ys * 1.7) ), f2 = fbm(vec2(xs * .13 - t * sp * 3., ys * .7 + t * .3));
+    float lap = smoothstep(-L - 1., -L + 3., xs) * smoothstep(L, L - 5., xs) * smoothstep(1.4, .1, abs(ys - .3)); m += lap * (.22 + sp * 1.1);
+    float bw = L - xs; m += sp * 1.25 * smoothstep(-6., 1., bw) * exp(-max(bw, 0.) / 26.) * smoothstep(1.8 + max(bw, 0.) * .11, 0., abs(ys - .7 - max(bw, 0.) * .06));
+    float wk = -L + 4. - xs; m += sp * 1.35 * smoothstep(0., 5., wk) * exp(-wk / 75.) * smoothstep(2.6 + wk * .05, 0., abs(ys - 1.4));
+    float arm = abs(ys - 1.6 - max(L - xs, 0.) * .06); m += sp * .42 * step(xs, L) * exp(-(L - xs) / 110.) * smoothstep(1.4, 0., arm) * f2 * 1.6;
+    float fo = smoothstep(.62, .20, f + .52 - m * .72) * clamp(m * 1.7, 0., 1.); col = mix(col, foamC * (.80 + .28 * f2), clamp(fo, 0., .94));
+  }
+  gl_FragColor = vec4(col, 1.);
+}`;
+const WCOL = { day: ["#123f3d", "#3f8a80", "#cfe2ec", "#f4f8f8"], dawn: ["#2a3f44", "#7d8c86", "#f3cdb2", "#fbe6d8"], dusk: ["#1f2a3a", "#6d5f68", "#eba27c", "#f3c9b2"], night: ["#040c12", "#0f2530", "#2a3c50", "#8c99a6"] }
+const vec = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const WGLS = {};
+const REFL = document.createElement("canvas");
+function waterGL(key) {
+  if (WGLS[key]) return WGLS[key]; const c = document.createElement("canvas"), gl = c.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
+  if (!gl) return WGLS[key] = { none: true };
+  const sh = (ty, src) => { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, "attribute vec2 a; varying vec2 q; void main(){ q = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }")); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, WATER_FS)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return WGLS[key] = { none: true };
+  gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(p, "a"); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  const u = {}; ["px", "t", "run", "U", "eye", "D", "top", "sp", "face", "ship", "deep", "shal", "sky", "foamC"].forEach(n => u[n] = gl.getUniformLocation(p, n));
+  c.addEventListener("webglcontextlost", e => { e.preventDefault(); delete WGLS[key]; });
+  return WGLS[key] = { c, gl, u };
+}
+// o: { U: scene width in ferry units, eye, top, run, sp, face, ship: [x, waterline, px per unit, half length], paint(ctx, mirrorAt) }
+function drawWater(g, w, h, hz, t, th, o) {
+  const W0 = waterGL(o.key || (o.top ? "top" : "side")), wh = h - hz, col = WCOL[th];
+  if (!o.top) {
+    const rw = 512, k = rw / w; REFL.width = rw; REFL.height = Math.round(wh * k); const r = REFL.getContext("2d");
+    r.fillStyle = col[2]; r.fillRect(0, 0, rw, REFL.height);
+    const mirror = (y, f) => { r.setTransform(k, 0, 0, -k, 0, (2 * y - hz) * k); f(r); r.setTransform(1, 0, 0, 1, 0, 0); };
+    mirror(hz, c => drawBackdrop(c, w, h, hz, t, o.run || 0, th, o.base)); o.paint && o.paint(mirror);
+  }
+  if (W0.none) { if (!o.top) { g.drawImage(REFL, 0, hz, w, wh); g.globalAlpha = .55; } const gr = g.createLinearGradient(0, hz, 0, h); gr.addColorStop(0, col[1]); gr.addColorStop(1, col[0]); g.fillStyle = gr; g.fillRect(0, hz, w, wh); g.globalAlpha = 1; return; }
+  const { c, gl, u } = W0, cw = Math.round(Math.min(900, w * Math.min(devicePixelRatio || 1, 2))), ch = Math.round(cw * wh / w);
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  gl.viewport(0, 0, cw, ch);
+  if (!o.top) try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, REFL); } catch (e) { W0.none = true; return; }   // page opened as a plain file: simple water instead
+ 
+  else if (!W0.tex) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  W0.tex = true;
+  const q = cw / w, S = o.ship || [-1e4, 0, 1, 1];
+  gl.uniform2f(u.px, cw, ch); gl.uniform1f(u.t, t % 3600); gl.uniform1f(u.run, (o.run || 0) * (o.U || 160) / w); gl.uniform1f(u.U, o.U || 160); gl.uniform1f(u.eye, o.eye || 24); gl.uniform1f(u.D, (o.U || 160) * 1.18);
+  gl.uniform1f(u.top, o.top ? 1 : 0); gl.uniform1f(u.sp, o.sp || 0); gl.uniform1f(u.face, (o.face || 1) < 0 ? -1 : 1); gl.uniform4f(u.ship, S[0] * q, (S[1] - hz) * q, S[2] * q, S[3]);
+  gl.uniform3fv(u.deep, vec(col[0])); gl.uniform3fv(u.shal, vec(col[1])); gl.uniform3fv(u.sky, vec(col[2])); gl.uniform3fv(u.foamC, vec(col[3]));
+  gl.drawArrays(gl.TRIANGLES, 0, 3); g.drawImage(c, 0, hz, w, wh);
+}
+
+// ── people: 40 rendered characters, 8 walking frames + 1 standing. Feet at (x, y), H = height of a grown-up ──
+const CW = 76, CHH = 112;
+function drawPerson(g, x, y, H, P, ph, mode, dir, th, sh = .5) {
+  const im = lit("people", th), f = mode === "walk" ? ((Math.floor(ph / 6.283 * 8) % 8) + 8) % 8 : 8, k = H / 100 * 110 / CHH;
+  if (sh) shadow(g, x + H * .05, y, H * .26, H * .055, sh);
+  g.save(); g.translate(x, y); if (dir < 0) g.scale(-1, 1);
+  g.drawImage(im, f * CW, P.c * CHH, CW, CHH, -CW / 2 * k, -(CHH - 5.1) * k, CW * k, CHH * k); g.restore();
+}
+const CARS = ["hatch", "suv", "sedan"], BIKES = ["activa", "commuter", "sport"];
+// a vehicle, wheels on (x, y) in ferry units
+function drawVehicle(g, it, x, y, dir, rider, th, topV) {
+  const car = it.k !== "bike", t = topV ? "top" : "", im = lit((car ? "cars" : "bikes") + t, th);
+  let cw, ch, col, row; const u = topV ? 12 : 10;
+  if (car) { [cw, ch] = topV ? [140, 70] : [120, 60]; if (it.k === "auto") { col = 0; row = 3; } else { col = PAINT.car.indexOf(it.c); row = CARS.indexOf(it.model); } }
+  else { [cw, ch] = topV ? [66, 44] : [60, 64]; col = PAINT.bike.indexOf(it.c) * 2 + (rider ? 1 : 0); row = BIKES.indexOf(it.model); }
+  const L = ITEM_W[it.k];
+  g.save(); g.translate(x, y);
+  if (topV) { shadow(g, -.35, .35, L * .56, L * (it.k === "bike" ? .2 : it.k === "auto" ? .34 : .28), .6); g.drawImage(im, col * cw, row * ch, cw, ch, -cw / 2 / u, -ch / 2 / u, cw / u, ch / u); }
+  else { shadow(g, 0, -.05, L * .56, .62, .75); if (dir < 0) g.scale(-1, 1); g.drawImage(im, col * cw, row * ch, cw, ch, -cw / 2 / u, -(ch - 4) / u, cw / u, ch / u); }
+  g.restore();
+}
+function drawActors(g, actors, th) {
   actors.slice().sort((p, q) => p.z - q.z).forEach(a => {
     if (a.alpha !== undefined && a.alpha <= 0) return;
-    if (a.alpha !== undefined && a.alpha < 1) g.globalAlpha = a.alpha;
-    if (a.P) drawPerson(g, a.x, a.y, PH * a.P.h, a.P, reduced ? 0 : a.ph || 0, a.walk ? "walk" : "stand", a.dir, PH * a.P.h * pxPerUnit);
-    else drawVehicle(g, a.it, a.x, a.y, a.dir, a.rot || 0, a.rider || (a.driver ? true : null), ITEM_W[a.it.k] * pxPerUnit);
+    g.globalAlpha = a.alpha === undefined ? 1 : a.alpha;
+    if (a.P) drawPerson(g, a.x, a.y, PH, a.P, reduced ? 0 : a.ph || 0, a.walk ? "walk" : "stand", a.dir, th);
+    else drawVehicle(g, a.it, a.x, a.y, a.dir, a.rider, th);
     g.globalAlpha = 1;
   });
 }
 
-// ── Passenger boat at the quay: ONE staircase, used both to draw it and to move people on it (screen pixels) ──
-// It runs along the hull, rising towards the stern, from the quay up to the side door (door: ferry units x -22…-15.6, sill y -15.8).
-function stairOf(x, wl, S, qy) {
-  const top = { x: x - 15.6 * S, y: wl - 15.8 * S }, footY = qy + 9;
-  const rise = footY - top.y, run = rise / Math.tan(.6), n = Math.max(6, Math.round(rise / 5.5));
-  return { top, foot: { x: top.x + run, y: footY }, rise, run, n, len: Math.hypot(run, rise),
-           doorL: top.x, doorR: x - 15.6 * S, doorTop: wl - 26.2 * S, lane: footY, H: 6.6 * S, gap: 3 * S };
+// ── the ships ──
+function hullText(g, face, x, y, size, maxW, text, col, font = "700") {
+  g.save(); g.translate(x, y); g.scale(face < 0 ? -1 : 1, 1); g.fillStyle = col; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `${font} 10px "Arial Narrow", Inter, Arial, sans-serif`; const m = g.measureText(text).width / 10, s = Math.min(size, maxW / m); g.scale(s / 10, s / 10); g.fillText(text, 0, 0); g.restore();
 }
-// height of the feet at x on the staircase: step by step, the body lifts as each foot lands on the next tread
+function drawPax(g, o) {
+  const { x, y, s, t, face, sp, th, still } = o; g.save(); g.translate(x, y + (still ? 0 : Math.sin(t * 1.1) * .35 * s)); g.rotate(still ? 0 : Math.sin(t * .8) * .005 * (1 + sp)); g.scale(s * face, s);
+  g.drawImage(plate("pax_*", th), -61, -60, 128, 80);
+  const dim = th === "night" ? .45 : th === "day" ? .95 : .85;
+  hullText(g, face, 38, -10.6, 2.9, 16.5, (o.name || "").replace(/^MV /, "M.V. "), `rgba(244,246,248,${dim})`);
+  hullText(g, face, -4, -17.4, 1.9, 12, "SAFETY FIRST", th === "night" ? "rgba(170,60,50,.8)" : "#c02a22");
+  g.restore();
+}
+function drawFerry(g, o) {
+  const { x, y, s, t, face, sp, th, ramp, still } = o; g.save(); g.translate(x, y + (still ? 0 : Math.sin(t * 1.0) * .3 * s)); g.rotate(still ? 0 : Math.sin(t * .75) * .004); g.scale(s * face, s);
+  const F = im => g.drawImage(im, -80.65, -70.5, 161.3, 100.8), on = o.actors || [];
+  F(plate("vf_*_back", th)); drawActors(g, on.filter(a => a.x < 50), th);
+  const rp = plate("ramp_*", th), n = Math.round(ramp * 8), rw = rp.width / 9, rh = rp.height;   // frames cover x 40…78, y −62…0
+  g.drawImage(rp, n * rw, 0, rw, rh, 40, -62, 38, 62);
+  drawActors(g, on.filter(a => a.x >= 50), th);
+  drawPerson(g, 44, -20.7, PH, CREW, 0, "stand", 1, th, 0);
+  F(plate("vf_*_front", th));
+  const nm = (o.name || "").replace(/^MV /, ""), ink = th === "night" ? "rgba(20,22,26,.9)" : "#17191c";
+  if (nm) { hullText(g, face, 47.2, -17.2, 1.7, 9, "M.V.", ink); hullText(g, face, 47.2, -14.6, 2.3, 9.6, nm, ink); }
+  g.restore();
+}
+const drawVessel = (g, type, o) => type === "pax" ? drawPax(g, o) : drawFerry(g, o);
+
+// text on a rendered name board (centre x, y, width, height in px)
+function boardText(g, x, y, bw, bh, name, th) {
+  g.fillStyle = th === "night" ? "#e9f0ff" : "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; let fs = bh * .40; const T = name.toUpperCase();
+  g.font = `700 ${fs}px Inter, system-ui, sans-serif`; const m = g.measureText(T).width; if (m > bw * .86) { fs *= bw * .86 / m; g.font = `700 ${fs}px Inter, system-ui, sans-serif`; }
+  g.fillText(T, x, y - bh * .12); g.font = `600 ${Math.min(fs, bh * .3) * .8}px Inter, system-ui, sans-serif`; g.fillText("JETTY", x, y + bh * .24);
+}
+
+// ── Passenger boat at the quay. The gangway you see and the path people walk come from the same 3D numbers. ──
+// projection of the quay camera: eye 23.2 units up, 150 units from the ship's side, looking level at x = 3
+const QEYE = 23.2, QD = 150, QLANE = -3.1, QZ = 4.25;
+const proj = (w, h, X, Y, Z) => { const S = w / 128, k = QD / (QD + Y); return [w / 2 + (X - 3) * k * S, h * .46 + (QEYE - Z) * k * S]; };
+function stairOf(w, h) {
+  const S = w / 128, k = QD / (QD + QLANE), run = 11.55 / Math.tan(.6), P = (X, Z) => { const [x, y] = proj(w, h, X, QLANE, Z); return { x, y }; };
+  const top = P(-15.7, 15.8), foot = P(-15.6 + run, QZ), rise = foot.y - top.y, rn = foot.x - top.x;
+  return { top, foot, rise, run: rn, n: 14, len: Math.hypot(rn, rise), doorL: P(-21.6, 15.8).x, doorR: top.x, lane: foot.y, H: 6.6 * S * k, gap: 3 * S };
+}
 function stairY(ST, x) {
   const u = Math.max(0, Math.min(ST.n, (ST.foot.x - x) / (ST.run / ST.n))), i = Math.floor(u), f = u - i;
   return ST.foot.y - ST.rise / ST.n * Math.min(ST.n, i + smooth(Math.min(1, f * 2.2)));
 }
-function drawStair(g, ST, part) {
-  const { foot, top, n, rise, run } = ST, RH = ST.H * .55;
-  if (part === "back") {
-    g.strokeStyle = "#a8871f"; g.lineWidth = 1.2;                                      // far hand rail
-    g.beginPath(); g.moveTo(foot.x + 1.5, foot.y - RH - 1.5); g.lineTo(top.x + 1.5, top.y - RH - 1.5); g.stroke();
-    g.fillStyle = "#3f4650"; g.beginPath(); g.moveTo(foot.x + 3, foot.y + 1); g.lineTo(top.x - 2, top.y + 1);       // side beam
-    g.lineTo(top.x - 2, top.y + 5); g.lineTo(foot.x - 5, foot.y + 4); g.closePath(); g.fill();
-    for (let i = 0; i < n; i++) {                                                       // treads and risers
-      const x1 = foot.x - run * i / n, y1 = foot.y - rise * (i + 1) / n;
-      g.fillStyle = "#6b7280"; g.fillRect(x1 - 1.2, y1, 1.2, rise / n);
-      g.fillStyle = "#b3b9c1"; g.fillRect(x1 - run / n - .6, y1, run / n + .6, 1.7);
-    }
-    g.fillStyle = "#b3b9c1"; g.fillRect(ST.doorL - 1, top.y - .8, top.x - ST.doorL + 1, 2);   // landing at the door sill
-  } else {
-    g.strokeStyle = "#f2c230"; g.lineWidth = 1.6; g.lineCap = "round";                  // near hand rail and posts
-    g.beginPath(); g.moveTo(foot.x, foot.y - RH); g.lineTo(top.x, top.y - RH); g.stroke();
-    for (let i = 0; i <= n; i += 2) { const px = foot.x - run * i / n, py = foot.y - rise * i / n; g.beginPath(); g.moveTo(px, py - RH); g.lineTo(px, py); g.stroke(); }
-    g.beginPath(); g.moveTo(top.x, top.y - RH); g.lineTo(top.x, top.y); g.stroke();   // post at the landing
-  }
-}
 // Boarding: everyone comes along the quay from the right, facing the stairs, joins ONE queue, shuffles up as it moves,
 // climbs straight up the treads, steps over the sill and passes behind the wall beside the door.
 // Getting off: exactly the same path, backwards.
-function drawCrowd(g, w, h, Q, t, ST) {
+function drawCrowd(g, w, h, Q, t, ST, th) {
   const HW = 1.7, vWalk = ST.H * .8, vClimb = ST.H * .45, climbT = ST.len / vClimb, enterT = (ST.doorR - ST.doorL + ST.H * .4) / (ST.H * .5);
   const WQ = 7, X0 = w + 30, board = Q.crowd.mode > 0, A = [];
   for (let n = Math.floor((t - 70) / HW); n <= Math.floor((t + 70) / HW); n++) {
     if (hsh(n + 77) > .78) continue;
-    const P = PEOPLE[((n % 100) + 100) % 100], H = ST.H * P.h, v = vWalk * (.97 + .06 * hsh(n + 3));
+    const P = PEOPLE[((n % 100) + 100) % 100], H = ST.H, v = vWalk * P.speed * (.97 + .06 * hsh(n + 3));
     let x, y, dir, clip = false, d;
     if (board) {
       const T = n * HW;                                                                  // reaches the foot of the stairs
@@ -1409,339 +1096,74 @@ function drawCrowd(g, w, h, Q, t, ST) {
     A.push({ P, x, y, H, dir, clip, ph: d / (H * .8) * 6.283 });
     if (P.child) {                                                                       // a child keeps to the parent's side
       const cx = x - dir * H * .12, cy = clip ? y : y === ST.lane ? y + 1.5 : stairY(ST, cx);
-      A.push({ P: P.child, x: cx, y: cy, H: ST.H * P.child.h, dir, clip, ph: d / (H * .55) * 6.283, z: 1 });
+      A.push({ P: P.child, x: cx, y: cy, H: ST.H, dir, clip, ph: d / (H * .45) * 6.283, z: 1 });
     }
   }
   A.forEach(a => {
     if (a.clip) { g.save(); g.beginPath(); g.rect(ST.doorL, 0, w, h); g.clip(); }            // hidden by the cabin wall past the door
-    drawPerson(g, a.x, a.y, a.H, a.P, reduced ? 0 : a.ph, "walk", a.dir, a.H);
+    drawPerson(g, a.x, a.y, a.H, a.P, reduced ? 0 : a.ph, a.idle ? "stand" : "walk", a.dir, th, a.clip || a.y < ST.lane - 2 ? 0 : .55);
     if (a.clip) g.restore();
   });
 }
 
-// ═══ Vehicle ferry seen from above (from the wheelhouse), used while loading and unloading ═══
-// Same actors as the side view (cargoActors): x is the position along the ferry in ferry units, `lane` how far
-// a vehicle has turned from the centre line into its parking lane. Bow ramp between two winch platforms.
-function carTop(g, it, L, W, moving) {
-  const suv = it.model === "suv", sedan = it.model === "sedan", c = it.c;
-  g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.roundRect(-L / 2 + 1, -W / 2 + 1.5, L, W, W * .28); g.fill();
-  const body = new Path2D(); body.roundRect(-L / 2, -W / 2, L, W, [W * .38, W * .45, W * .45, W * .38]);
-  g.fillStyle = c; g.fill(body);
-  const gl = g.createLinearGradient(0, -W / 2, 0, W / 2); gl.addColorStop(0, "rgba(255,255,255,.28)"); gl.addColorStop(.5, "rgba(255,255,255,0)"); gl.addColorStop(1, "rgba(0,0,0,.2)");
-  g.fillStyle = gl; g.fill(body);
-  const glass = "#1f2c38";
-  g.fillStyle = glass;                                                             // windscreen (front = +x), rear glass, side windows
-  g.beginPath(); g.moveTo(L * .17, -W * .4); g.lineTo(L * .28, -W * .33); g.lineTo(L * .28, W * .33); g.lineTo(L * .17, W * .4); g.closePath(); g.fill();
-  const rearX = sedan ? -L * .3 : -L * .38;
-  g.beginPath(); g.moveTo(rearX, -W * .36); g.lineTo(rearX - L * .06, -W * .3); g.lineTo(rearX - L * .06, W * .3); g.lineTo(rearX, W * .36); g.closePath(); g.fill();
-  g.fillRect(rearX, -W * .48, L * .17 - rearX, W * .07); g.fillRect(rearX, W * .41, L * .17 - rearX, W * .07);
-  g.fillStyle = shade(c, 1.06); g.beginPath(); g.roundRect(rearX, -W * .4, L * .17 - rearX, W * .8, W * .1); g.fill();   // roof
-  if (suv) { g.fillStyle = "#2a2d31"; g.fillRect(rearX + 1, -W * .36, L * .17 - rearX - 2, 1.1); g.fillRect(rearX + 1, W * .36 - 1.1, L * .17 - rearX - 2, 1.1);
-    g.fillStyle = "#151b22"; g.fillRect(-L * .04, -W * .17, L * .13, W * .34); }                     // roof rails, sunroof
-  g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = .7; g.beginPath(); g.moveTo(L * .3, -W * .3); g.quadraticCurveTo(L * .4, 0, L * .3, W * .3); g.stroke();   // bonnet line
-  g.fillStyle = "#1c1f23"; g.fillRect(L * .16, -W * .58, L * .05, W * .12); g.fillRect(L * .16, W * .46, L * .05, W * .12);   // mirrors
-  g.fillStyle = "#fff6cf"; g.fillRect(L * .45, -W * .42, L * .04, W * .2); g.fillRect(L * .45, W * .22, L * .04, W * .2);     // head lamps
-  g.fillStyle = "#c81e1e"; g.fillRect(-L * .5, -W * .42, L * .03, W * .18); g.fillRect(-L * .5, W * .24, L * .03, W * .18);
-  if (moving) { g.fillStyle = "#3a2a20"; g.beginPath(); g.arc(L * .1, -W * .16, W * .13, 0, 6.283); g.fill(); }              // driver's head through the glass
+
+function rope2(g, a, b, sag, th) {
+  const p = () => { g.beginPath(); g.moveTo(a[0], a[1]); g.quadraticCurveTo((a[0] + b[0]) / 2, Math.max(a[1], b[1]) + sag, b[0], b[1]); g.stroke(); }, n = th === "night";
+  g.lineCap = "round"; g.strokeStyle = n ? "#3a3020" : "#6d5426"; g.lineWidth = 2.2; p(); g.strokeStyle = n ? "#7d6a45" : "#cfae6a"; g.lineWidth = 1.3; p();
+  g.strokeStyle = "rgba(60,42,14,.55)"; g.setLineDash([1.1, 1.9]); g.lineWidth = 1.2; p(); g.setLineDash([]);
 }
-function autoTop(g, L, W) {
-  g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.roundRect(-L / 2 + 1, -W / 2 + 1.5, L, W, W * .3); g.fill();
-  g.fillStyle = "#17181b"; g.beginPath(); g.moveTo(-L / 2, -W / 2 + 2); g.lineTo(L * .2, -W / 2); g.quadraticCurveTo(L / 2, -W * .2, L / 2, 0);
-  g.quadraticCurveTo(L / 2, W * .2, L * .2, W / 2); g.lineTo(-L / 2, W / 2 - 2); g.closePath(); g.fill();
-  g.fillStyle = "#f2c230"; g.beginPath(); g.roundRect(-L * .5, -W * .44, L * .78, W * .88, W * .2); g.fill();             // yellow roof
-  g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = .7; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(-L * .5 + i * L * .19, -W * .42); g.lineTo(-L * .5 + i * L * .19, W * .42); g.stroke(); }
-  g.fillStyle = "rgba(170,200,220,.7)"; g.fillRect(L * .28, -W * .3, L * .07, W * .6);
-  g.fillStyle = "#fff6cf"; g.beginPath(); g.arc(L * .47, 0, W * .07, 0, 6.283); g.fill();
+function drawQuay(g, w, h, Q, x, wl, S, t, th, name) {
+  const S0 = w / 128, { bowRope, sternRope, throwing } = Q;
+  drawPerson(g, x + 38 * S, wl - 16.5 * S, 6.4 * S, CREW, 0, "stand", 1, th, 0);                    // deckhand on the foredeck, behind the bulwark
+  g.save(); g.beginPath(); g.moveTo(x + 20 * S, wl - 19 * S); g.lineTo(x + 28 * S, wl - 19.7 * S); g.lineTo(x + 45 * S, wl - 21.3 * S); g.lineTo(x + 45 * S, wl - 8 * S); g.lineTo(x + 20 * S, wl - 8 * S); g.clip();
+  drawPax(g, { ...Q.ship }); g.restore();
+  g.drawImage(plate("quay_*", th), 0, 0, w, w * .625);
+  const [bx, bt] = proj(w, h, -45, -7.3, 25.4), [, bb] = proj(w, h, -45, -7.3, 17.2); boardText(g, bx, (bt + bb) / 2, 28 * S0 * 1.05, bb - bt, name, th);
+  const bol = proj(w, h, 59.5, -3.6, 7), sbo = proj(w, h, -55, -3.6, 7), bowPt = [x + 47.5 * S, wl - 20.8 * S], sternPt = [x - 46 * S, wl - 15.4 * S];
+  if (sternRope) rope2(g, sternPt, sbo, 5, th);
+  if (bowRope > 0) { const k = 1 - bowRope; rope2(g, bowPt, [bol[0] + (bowPt[0] - bol[0]) * k, bol[1] + (bowPt[1] - bol[1]) * k - Math.sin(Math.PI * k) * 18], 8 * bowRope, th); }
+  else if (throwing > 0) { const k = throwing; rope2(g, bowPt, [bowPt[0] + (bol[0] - bowPt[0]) * k, bowPt[1] + (bol[1] - bowPt[1]) * k - Math.sin(Math.PI * k) * 26], 4, th); }
+  const ST = stairOf(w, h), gang = Q.crowd || Q.docked;
+  if (gang) g.drawImage(lit("gang_back", th), 0, 0, w, w * .625);
+  if (Q.crowd) drawCrowd(g, w, h, Q, reduced ? 0 : t, ST, th);
+  if (gang) g.drawImage(lit("gang_front", th), 0, 0, w, w * .625);
 }
-function bikeTop(g, it, L, rider) {
-  const scooter = !["commuter", "sport", "naked"].includes(it.model), W = L * .26;
-  g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(1, 1.2, L * .5, W * .55, 0, 0, 6.283); g.fill();
-  g.fillStyle = "#151617"; g.beginPath(); g.roundRect(L * .32, -W * .16, L * .18, W * .32, 2); g.fill(); g.beginPath(); g.roundRect(-L * .5, -W * .17, L * .18, W * .34, 2); g.fill();   // tyres
-  g.fillStyle = it.c; g.beginPath(); g.roundRect(-L * .36, -W * (scooter ? .42 : .3), L * (scooter ? .78 : .7), W * (scooter ? .84 : .6), W * .3); g.fill();
-  g.fillStyle = "#141516"; g.beginPath(); g.roundRect(-L * .3, -W * .28, L * .36, W * .56, W * .25); g.fill();                    // seat
-  g.strokeStyle = "#1c1f23"; g.lineWidth = Math.max(1, W * .14); g.lineCap = "round"; g.beginPath(); g.moveTo(L * .3, -W * .9); g.lineTo(L * .3, W * .9); g.stroke();   // handlebar
-  g.fillStyle = "#2a2c30"; g.beginPath(); g.arc(L * .27, -W * 1.05, W * .2, 0, 6.283); g.arc(L * .27, W * 1.05, W * .2, 0, 6.283); g.fill();   // mirrors
-  g.fillStyle = "#fff6cf"; g.beginPath(); g.arc(L * .42, 0, W * .16, 0, 6.283); g.fill();
-  if (rider) { personTop(g, 0, 0, rider, 0, false, W * 2.3, true); }
-}
-// a person seen from above: shoulders, arms, head (or helmet); feet show while walking
-function personTop(g, x, y, P, ph, walking, D, helmet) {
-  g.save(); g.translate(x, y);
-  const sw = walking ? Math.sin(ph) : 0;
-  g.fillStyle = "rgba(0,0,0,.22)"; g.beginPath(); g.ellipse(1.2, 1.2, D * .55, D * .32, 0, 0, 6.283); g.fill();
-  if (walking) { g.fillStyle = P.shoe || "#222"; g.beginPath(); g.ellipse(D * .32 * sw, -D * .14, D * .14, D * .08, 0, 0, 6.283); g.ellipse(-D * .32 * sw, D * .14, D * .14, D * .08, 0, 0, 6.283); g.fill(); }
-  const skirt = P.type === "saree" ? P.skirt : null;
-  if (skirt) { g.fillStyle = skirt; g.beginPath(); g.ellipse(0, 0, D * .3, D * .36, 0, 0, 6.283); g.fill(); }
-  g.fillStyle = shade(P.top, .85); g.beginPath(); g.ellipse(-D * .22 * sw, -D * .36, D * .14, D * .1, 0, 0, 6.283); g.ellipse(D * .22 * sw, D * .36, D * .14, D * .1, 0, 0, 6.283); g.fill();   // arms
-  g.fillStyle = P.top; g.beginPath(); g.ellipse(0, 0, D * .2, D * .36, 0, 0, 6.283); g.fill();                     // shoulders
-  if (P.bag === "backpack" || P.bag === "schoolbag") { g.fillStyle = P.bagC; g.beginPath(); g.roundRect(-D * .36, -D * .2, D * .16, D * .4, 1.5); g.fill(); }
-  if (P.scarf) { g.fillStyle = P.scarf; g.fillRect(-D * .05, -D * .34, D * .1, D * .68); }
-  if (skirt) { g.fillStyle = skirt; g.beginPath(); g.ellipse(-D * .06, D * .1, D * .12, D * .22, .4, 0, 6.283); g.fill(); }   // pallu
-  g.fillStyle = helmet ? (P.helmet || "#1f2937") : P.hairC; g.beginPath(); g.arc(D * .03, 0, D * .19, 0, 6.283); g.fill();     // head from above
-  if (!helmet && P.hair === "bun") { g.beginPath(); g.arc(-D * .16, 0, D * .08, 0, 6.283); g.fill(); }
-  if (!helmet) { g.fillStyle = P.skin; g.beginPath(); g.ellipse(D * .16, 0, D * .05, D * .1, 0, 0, 6.283); g.fill(); }        // forehead/nose
-  g.restore();
-}
-function drawTopView(g, w, h, v, deck, actors, t, night, name) {
-  const unload = v.kind === "unload";
-  g.save();
-  if (unload) { g.translate(w, 0); g.scale(-1, 1); }                              // jetty on the right while unloading, as in the side view
-  const xb = w * .42, k = (w - xb) / 57, X = u => xb + (54 - u) * k;             // ferry units → screen x (bow at unit 54)
-  const y0 = h * .2, y1 = h * .8, beam = y1 - y0, cy = (y0 + y1) / 2, qx = X(TIP) + 3;   // between the caption pills
-  // water
-  const sg = g.createLinearGradient(0, 0, 0, h); sg.addColorStop(0, night ? "#0d2733" : "#4f9a98"); sg.addColorStop(1, night ? "#081c26" : "#2f7c7f");
-  g.fillStyle = sg; g.fillRect(0, 0, w, h);
-  const rr = vrand(11); g.lineWidth = 1;
-  for (let i = 0; i < 40; i++) { const yy = rr() * h, xx = ((rr() * w + t * (4 + rr() * 6)) % w), a = .1 + .15 * Math.sin(t * 1.3 + i);
-    g.strokeStyle = `rgba(255,255,255,${night ? a * .4 : a})`; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx + 8, yy); g.stroke(); }
-  // jetty (concrete), its edge, tyre fenders, bollards
-  g.fillStyle = night ? "#55524c" : "#c4beb2"; g.fillRect(0, 0, qx, h);
-  g.fillStyle = "rgba(0,0,0,.06)"; for (let i = 0; i < 6; i++) g.fillRect(0, i * h / 6, qx, 1);
-  g.fillStyle = "#d9b53a"; g.fillRect(qx - 5, 0, 2.2, h);
-  g.fillStyle = night ? "#3e3b37" : "#8f8a80"; g.fillRect(qx - 2, 0, 3, h);
-  for (let yy = 6; yy < h; yy += 15) { if (Math.abs(yy - cy) < beam * .2) continue;
-    g.fillStyle = "#111"; g.beginPath(); g.ellipse(qx + 1.5, yy, 2.4, 5.5, 0, 0, 6.283); g.fill(); g.fillStyle = "#3a3a3a"; g.beginPath(); g.ellipse(qx + 1.5, yy, 1, 3, 0, 0, 6.283); g.fill(); }
-  [y0 + 4, y1 - 4].forEach(by => { g.fillStyle = "#1d1f22"; g.beginPath(); g.arc(qx - 10, by, 3.6, 0, 6.283); g.fill(); g.fillStyle = "#3a3d42"; g.beginPath(); g.arc(qx - 10, by, 2, 0, 6.283); g.fill(); });
-  // the ferry: rusty steel deck, light bulwarks, plate seams, hatch covers, coiled ropes
-  const hullL = X(54);
-  g.fillStyle = "#9aa0a5"; g.beginPath(); g.roundRect(hullL, y0 - 4, w - hullL + 20, beam + 8, 4); g.fill();
-  const dg = g.createLinearGradient(0, y0, 0, y1); dg.addColorStop(0, night ? "#2e2724" : "#5a4a44"); dg.addColorStop(.5, night ? "#36302d" : "#4a4441"); dg.addColorStop(1, night ? "#2e2724" : "#5c4640");
-  g.fillStyle = dg; g.fillRect(hullL + 2, y0, w - hullL, beam);
-  g.fillStyle = "rgba(140,60,40,.28)"; const rz = vrand(5); for (let i = 0; i < 14; i++) { g.beginPath(); g.ellipse(hullL + rz() * (w - hullL), y0 + rz() * beam, 6 + rz() * 14, 3 + rz() * 6, rz(), 0, 6.283); g.fill(); }
-  g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = .7;
-  for (let u = 50; u > -6; u -= 6) { g.beginPath(); g.moveTo(X(u), y0); g.lineTo(X(u), y1); g.stroke(); }
-  [y0 + beam * .33, y0 + beam * .66].forEach(yy => { g.beginPath(); g.moveTo(hullL, yy); g.lineTo(w, yy); g.stroke(); });
-  g.fillStyle = "#cdd1d4"; g.fillRect(hullL, y0 - 4, w - hullL, 3.4); g.fillRect(hullL, y1 + .6, w - hullL, 3.4);   // bulwarks
-  [[X(8), y0 + 7], [X(28), y1 - 7]].forEach(([hx, hy]) => { g.strokeStyle = "#6b4a3a"; g.lineWidth = 1.2; g.beginPath(); g.arc(hx, hy, 4.4, 0, 6.283); g.stroke(); g.beginPath(); g.arc(hx, hy, 2, 0, 6.283); g.stroke(); });
-  g.strokeStyle = "#c8a24a"; g.lineWidth = 1.4; [[X(2), y1 - 6], [X(36), y0 + 6]].forEach(([rx, ry]) => { for (let r = 1.5; r < 5.5; r += 1.3) { g.beginPath(); g.arc(rx, ry, r, 0, 6.283); g.stroke(); } });
-  // bow ramp, between the two winch platforms, lying on the jetty
-  const pW = beam * .26, rampY0 = y0 + pW + 2, rampY1 = y1 - pW - 2;
-  g.fillStyle = "#5d5855"; g.fillRect(qx - 8, rampY0, hullL - qx + 10, rampY1 - rampY0);
-  g.fillStyle = "rgba(255,255,255,.08)"; for (let rx = qx - 6; rx < hullL; rx += 4) for (let ry = rampY0 + 2; ry < rampY1 - 1; ry += 4) g.fillRect(rx + ((ry / 4) % 2) * 2, ry, 1.6, .9);
-  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1; g.strokeRect(qx - 8, rampY0, hullL - qx + 10, rampY1 - rampY0);
-  g.strokeStyle = "#2b2b2b"; g.lineWidth = .8; [rampY0 + 1, rampY1 - 1].forEach(ry => { g.beginPath(); g.moveTo(hullL + 6, ry); g.lineTo(qx - 4, ry); g.stroke(); });   // lifting wires
-  // winch platforms: grey house, blue winch, green canopy on blue posts, ladder at the back, red light post
-  [[y0, 1], [y1 - pW, -1]].forEach(([py, sgn]) => {
-    const px0 = X(54) + 1, px1 = X(41);
-    g.fillStyle = "#c9ccc8"; g.fillRect(px0, py, px1 - px0, pW);
-    g.fillStyle = "#2f5fa8"; g.beginPath(); g.roundRect(px0 + (px1 - px0) * .18, py + pW * .25, (px1 - px0) * .5, pW * .5, 3); g.fill();
-    g.fillStyle = "#c62828"; g.beginPath(); g.arc(px0 + (px1 - px0) * .2, py + pW * .5, pW * .16, 0, 6.283); g.fill();
-    g.fillStyle = "rgba(47,143,107,.86)"; g.fillRect(px0 + 2, py + 2, px1 - px0 - 6, pW - 4);
-    g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = .8; for (let i = 1; i < 4; i++) { const lx = px0 + 2 + i * (px1 - px0 - 6) / 4; g.beginPath(); g.moveTo(lx, py + 2); g.lineTo(lx, py + pW - 2); g.stroke(); }
-    g.strokeStyle = "#2d62b0"; g.lineWidth = 1.4; g.strokeRect(px0 + .7, py + .7, px1 - px0 - 1.4, pW - 1.4);
-    g.fillStyle = "#4b5563"; g.fillRect(px1, py + (sgn > 0 ? pW * .55 : pW * .1), 7, pW * .35);
-    g.strokeStyle = "#9ca3af"; g.lineWidth = .7; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(px1 + 1 + i * 1.7, py + (sgn > 0 ? pW * .55 : pW * .1)); g.lineTo(px1 + 1 + i * 1.7, py + (sgn > 0 ? pW * .9 : pW * .45)); g.stroke(); }
-    g.fillStyle = "#e11d48"; g.beginPath(); g.arc(px0 + 3, py + (sgn > 0 ? pW - 3 : 3), 2.2, 0, 6.283); g.fill();
-    if (night) { g.fillStyle = "rgba(255,80,80,.25)"; g.beginPath(); g.arc(px0 + 3, py + (sgn > 0 ? pW - 3 : 3), 9, 0, 6.283); g.fill(); }
-  });
-  // parking lanes behind the platforms (far rows at the top), a walkway along the far side, clear of the captions
-  const laneTop = y0 + beam * .2, laneBot = y1 - beam * .04, R = Math.max(1, deck.rows), laneY = z => laneTop + (z + .5) * (laneBot - laneTop) / R;
-  const walkY = y0 + beam * .09, rampWalkY = rampY0 + 5, pedY = u => u > 40 ? rampWalkY : u < 33 ? walkY : rampWalkY + (walkY - rampWalkY) * smooth((40 - u) / 7);
-  const list = actors.map(a => {
+
+// ═══ Vehicle ferry seen from above, used while loading and unloading. Same actors as the side view. ═══
+function drawTopView(g, w, h, v, deck, actors, t, th) {
+  const flip = v.kind === "unload"; g.save(); if (flip) { g.translate(w, 0); g.scale(-1, 1); }
+  const k = w / 98.3, X = u => (95.3 - u) * k, y0 = h * .2, y1 = h * .8, beam = y1 - y0, cy = (y0 + y1) / 2;
+  drawWater(g, w, h, 0, t, th, { top: true, U: 98.3 });
+  g.drawImage(plate("top_*", th), 0, 0, w, h);
+  const laneTop = y0 + beam * .2, laneBot = y1 - beam * .05, R = Math.max(1, deck.rows), laneY = z => laneTop + (z + .5) * (laneBot - laneTop) / R;
+  const walkY = y0 + beam * .10, rampWalkY = y0 + beam * .33, pedY = u => u > 38 ? rampWalkY : u < 31 ? walkY : rampWalkY + (walkY - rampWalkY) * smooth((38 - u) / 7);
+  const im = lit("peopletop", th);
+  actors.map(a => {
     const sx = X(a.x);
-    if (a.P) { const yy = (a.walk ? pedY(a.x) : walkY + ((a.x * 7) % 5) - 2) + ((a.P.h * 37) % 4 - 2); return { a, sx, sy: yy, z: 1000 + yy }; }
+    if (a.P) return { a, sx, sy: (a.walk ? pedY(a.x) : walkY + ((a.x * 7) % 5) - 2) + ((a.P.c * 37) % 5 - 2), z: 1e3 };
     const tgt = laneY(a.it.z), lane = a.lane === undefined ? 1 : a.lane, sy = cy + (tgt - cy) * lane;
-    return { a, sx, sy, z: a.it.z * 10 + (a.rot ? 5 : 0), ang: (a.dir < 0 ? 0 : Math.PI) + (a.rot ? Math.sin(Math.PI * lane) * Math.sign(tgt - cy) * .35 * (a.dir < 0 ? 1 : -1) * (lane < 1 && lane > 0 ? 1 : 0) : 0) };
-  }).sort((p, q) => p.z - q.z);
-  list.forEach(({ a, sx, sy, ang }) => {
-    if (a.alpha !== undefined && a.alpha <= 0) return;
-    g.globalAlpha = a.alpha === undefined ? 1 : a.alpha;
-    if (a.P) { const D = PH * a.P.h * k * .34; personTop(g, sx, sy, a.P, reduced ? 0 : (a.ph || 0), !!a.walk, D * 1.25); g.globalAlpha = 1; return; }
-    const L = ITEM_W[a.it.k] * k;
-    g.save(); g.translate(sx, sy); g.rotate(ang);
-    if (a.it.k === "car") carTop(g, a.it, L, L * .43, !!a.rot || !!a.driver);
-    else if (a.it.k === "auto") autoTop(g, L, L * .55);
-    else bikeTop(g, a.it, L, a.rider && a.rider !== true ? a.rider : null);
+    return { a, sx, sy, z: a.it.z * 10 + (a.rot ? 5 : 0), ang: (a.dir < 0 ? 0 : Math.PI) + (a.rot && lane < 1 && lane > 0 ? Math.sin(Math.PI * lane) * Math.sign(tgt - cy) * .35 * (a.dir < 0 ? 1 : -1) : 0) };
+  }).sort((p, q) => p.z - q.z).forEach(({ a, sx, sy, ang }) => {
+    if (a.alpha !== undefined && a.alpha <= 0) return; g.globalAlpha = a.alpha === undefined ? 1 : a.alpha;
+    g.save(); g.translate(sx, sy);
+    if (a.P) {                                                                     // on the ferry the bow points left, so "forward" is −x
+      const f = a.walk ? ((Math.floor((a.ph || 0) / 6.283 * 8) % 8) + 8) % 8 : 8, z = PH * k * .84 * 1.15; shadow(g, z * .05, z * .06, z * .3, z * .24, .55);
+      if (a.dir > 0) g.rotate(Math.PI); g.drawImage(im, f * 56, a.P.c * 56, 56, 56, -z / 2, -z / 2, z, z);
+    } else { g.rotate(ang); g.scale(k, k); drawVehicle(g, a.it, 0, 0, 1, a.rider, th, true); }
     g.restore(); g.globalAlpha = 1;
   });
-  if (night) { g.fillStyle = "rgba(4,12,28,.38)"; g.fillRect(0, 0, w, h);
-    [[X(30), cy], [X(10), cy]].forEach(([lx, ly]) => { const lg = g.createRadialGradient(lx, ly, 0, lx, ly, beam * .6); lg.addColorStop(0, "rgba(255,220,150,.22)"); lg.addColorStop(1, "rgba(255,220,150,0)"); g.fillStyle = lg; g.fillRect(lx - beam, ly - beam, beam * 2, beam * 2); }); }
   g.restore();
-  // (the jetty's name is in the caption above, so no board here: it would cover the ramp)
-}
-
-// Ro-ro vehicle ferry like the harbour boats: cabin block astern, open car deck forward, bow ramp with black lifting arms.
-// Local units, facing right, waterline y = 0, deck y = -10. ramp: 0 = raised, 1 = lowered onto the jetty.
-function drawFerry(g, o) {
-  const { x, y, s, t, face, sp, night, ramp } = o;
-  g.save(); g.translate(x, y + Math.sin(t * 1.6) * .5 * s); g.rotate(Math.sin(t * 1.3) * .01 * (sp > .05 ? 1 : .4)); g.scale(s * face, s);
-  g.fillStyle = "rgba(4,30,36,.28)"; g.beginPath(); g.ellipse(0, 5, 56, 4, 0, 0, 6.283); g.fill();             // reflection
-  // what is on the open deck (drawn first, behind the side rail)
-  if (o.actors) drawActors(g, o.actors.filter(a => a.x < 50), s);
-  // hull: black, red below the waterline, raked bow
-  const hull = new Path2D("M-56 -10 L50 -10 L57 -13 L52 3 Q49 6 42 6 L-50 6 Q-56 4 -57 -1 Z");
-  g.fillStyle = "#1b1d21"; g.fill(hull);
-  g.save(); g.clip(hull); g.fillStyle = "#8e2b24"; g.fillRect(-60, 2, 120, 6); g.restore();
-  // low white bulwark and an open blue rail, so the cargo shows; the name in white on the black hull
-  g.fillStyle = night ? "#b9c0c6" : "#eef0f1"; g.fillRect(-6, -12, 55, 2);
-  g.strokeStyle = "#3d8fd6"; g.lineWidth = .55; g.beginPath(); g.moveTo(-6, -14.6); g.lineTo(42, -14.6); g.stroke();
-  for (let px = -6; px <= 42; px += 6) { g.beginPath(); g.moveTo(px, -14.6); g.lineTo(px, -12); g.stroke(); }
-  g.fillStyle = "#ffffff"; g.font = "700 2.9px Inter, system-ui, sans-serif"; g.textBaseline = "alphabetic";
-  g.save(); g.translate(38, -7.3); g.scale(face < 0 ? -1 : 1, 1); g.textAlign = "center";
-  g.fillText((o.name || "M.V.").replace(/^MV /, "M.V. "), 0, 0); g.restore();
-  // tyre fenders along the side
-  for (let i = 0; i < 9; i++) { const fx = -44 + i * 10; g.fillStyle = "#0d0e10"; g.beginPath(); g.arc(fx, -4.6, 2.3, 0, 6.283); g.fill(); g.fillStyle = "#34373c"; g.beginPath(); g.arc(fx, -4.6, 1, 0, 6.283); g.fill(); }
-  // cabin block astern: portholes, blue-railed upper deck, green canopy, wheelhouse, yellow mast
-  let gr = g.createLinearGradient(0, -36, 0, -10); gr.addColorStop(0, night ? "#c9d0d6" : "#ffffff"); gr.addColorStop(1, night ? "#9aa3ab" : "#dfe4e8");
-  g.fillStyle = gr; g.fillRect(-56, -26, 50, 16); g.fillRect(-52, -35, 42, 9);
-  for (let i = 0; i < 6; i++) { g.fillStyle = night ? "#ffd98a" : "#26323f"; g.beginPath(); g.arc(-50 + i * 7, -18.5, 1.3, 0, 6.283); g.fill(); }
-  g.fillStyle = "#26323f"; g.fillRect(-12, -22, 4, 12);                                                            // door to the car deck
-  for (let i = 0; i < 5; i++) { g.fillStyle = night ? "#ffd98a" : "#2b4f7a"; g.fillRect(-49 + i * 7.5, -32.6, 4.4, 3); }
-  g.strokeStyle = "#3d8fd6"; g.lineWidth = .7; g.beginPath(); g.moveTo(-52, -38.5); g.lineTo(-10, -38.5); g.stroke();
-  for (let i = 0; i <= 14; i++) { g.beginPath(); g.moveTo(-52 + i * 3, -38.5); g.lineTo(-52 + i * 3, -35); g.stroke(); }
-  g.fillStyle = "#2e9a5a"; g.beginPath(); g.moveTo(-54, -41); g.lineTo(-30, -41); g.lineTo(-29, -39.6); g.lineTo(-55, -39.6); g.fill();   // green canopy
-  g.strokeStyle = "#8b959e"; g.lineWidth = .5; [-53, -42, -31].forEach(px => { g.beginPath(); g.moveTo(px, -39.6); g.lineTo(px, -35); g.stroke(); });
-  g.fillStyle = night ? "#c9d0d6" : "#ffffff"; g.fillRect(-27, -44, 15, 9);                                      // wheelhouse
-  g.fillStyle = night ? "#3b4b62" : "#18273a"; g.fillRect(-25.5, -42.2, 12, 2.6);
-  g.fillStyle = "#f2c230"; g.fillRect(-20.5, -60, 1.8, 16); g.fillRect(-25, -55, 11, 1.1); g.fillRect(-23.5, -50.5, 8, 1);   // yellow mast
-  g.fillStyle = "#ff9933"; g.fillRect(-18.5, -60, 5, 1.1); g.fillStyle = "#ffffff"; g.fillRect(-18.5, -58.9, 5, 1.1); g.fillStyle = "#138808"; g.fillRect(-18.5, -57.8, 5, 1.1);
-  g.fillStyle = "#e8eaec"; g.fillRect(-56.5, -28, 2, 5); g.fillStyle = "#e5512f"; g.beginPath(); g.arc(-7, -30, 1.6, 0, 6.283); g.fill();   // life ring
-  // winch platform at the bow (one each side; the near one shows): grey house, blue winch, green canopy, ladder, red light post
-  g.fillStyle = night ? "#a8adaa" : "#c9ccc8"; g.fillRect(37.5, -20, 11, 9.4);
-  g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = .3; g.strokeRect(37.5, -20, 11, 9.4);
-  g.fillStyle = "#c62828"; g.fillRect(39.5, -16, 2.2, 3);                              // fire extinguisher box
-  g.fillStyle = "#2f5fa8"; g.beginPath(); g.roundRect(39.4, -24.4, 6.4, 4.4, 1.2); g.fill();   // winch
-  g.fillStyle = "#c62828"; g.beginPath(); g.arc(40.2, -22.2, 1.6, 0, 6.283); g.fill();
-  g.fillStyle = "#4b5563"; g.fillRect(43.6, -25.4, 2.6, 5.4);
-  g.strokeStyle = "#2d62b0"; g.lineWidth = .55; g.beginPath(); g.moveTo(37.5, -24); g.lineTo(48.5, -24); g.moveTo(37.5, -20); g.lineTo(37.5, -29); g.moveTo(48, -20); g.lineTo(48, -29); g.stroke();
-  g.fillStyle = "#2f8f6b"; g.beginPath(); g.moveTo(36.6, -29.6); g.lineTo(49.4, -29.6); g.lineTo(48.6, -28.4); g.lineTo(37.2, -28.4); g.fill();   // canopy
-  g.strokeStyle = "#8c96a0"; g.lineWidth = .45; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(36.4 + i * .3, -10.5 - i * 2.2); g.lineTo(37.6 + i * .3, -10.5 - i * 2.2); g.stroke(); }   // ladder
-  g.beginPath(); g.moveTo(36.3, -10.4); g.lineTo(37.5, -20); g.stroke();
-  g.strokeStyle = "#d32f2f"; g.lineWidth = .8; g.beginPath(); g.moveTo(49.6, -20); g.lineTo(49.6, -33); g.stroke();   // red light post
-  g.fillStyle = "#f5f5f4"; g.fillRect(48.9, -34.6, 1.4, 1.8);
-  // bow: lifting arms (notched black frames), blue rail, the ramp
-  g.fillStyle = "#16181b";
-  g.beginPath(); g.moveTo(43, -10); g.lineTo(49, -10); g.lineTo(46, -38); g.lineTo(43.5, -38); g.lineTo(44.4, -33); g.lineTo(42.6, -31); g.lineTo(43.6, -26);
-  g.lineTo(41.8, -24); g.lineTo(42.8, -19); g.lineTo(41, -17); g.closePath(); g.fill();
-  g.strokeStyle = "#3d8fd6"; g.lineWidth = .7; g.beginPath(); g.moveTo(36, -19); g.lineTo(44, -19); g.stroke();
-  const a = (1 - ramp) * -1.25 + ramp * .06, rl = 19, hx = 54, hy = -10.8;
-  const tx = hx + Math.cos(a) * rl, ty = hy + Math.sin(a) * rl;
-  g.strokeStyle = "#5c6066"; g.lineWidth = .45; g.beginPath(); g.moveTo(45.5, -37); g.lineTo(tx, ty); g.stroke();   // lifting wire
-  g.save(); g.translate(hx, hy); g.rotate(a);
-  g.fillStyle = "#3a3d42"; g.fillRect(0, -1.3, rl, 2.6); g.fillStyle = "#6a6f76"; g.fillRect(0, -1.3, rl, .6);
-  g.fillStyle = "#2a2c30"; for (let i = 2; i < rl; i += 3) g.fillRect(i, -.7, .5, 1.6);
-  g.restore();
-  // whatever is on the ramp or the jetty: drawn after the ramp so wheels sit on it
-  if (o.actors) drawActors(g, o.actors.filter(a => a.x >= 50), s);
-  if (night) { g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(-56, -26, 1.1, 0, 6.283); g.fill(); g.fillStyle = "#34c759"; g.beginPath(); g.arc(-6, -44, 1.1, 0, 6.283); g.fill(); }
-  // bow wave and stern wash grow with speed
-  if (sp > .03) {
-    g.fillStyle = `rgba(255,255,255,${.85 * sp})`;
-    g.beginPath(); g.moveTo(51, 0); g.quadraticCurveTo(60, -4 * sp, 68 + 8 * sp, 3); g.quadraticCurveTo(60, 5, 49, 5); g.closePath(); g.fill();
-    const L = 60 * sp, wg = g.createLinearGradient(-56, 0, -56 - L, 0);
-    wg.addColorStop(0, `rgba(255,255,255,${.8 * sp})`); wg.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = wg; g.beginPath(); g.moveTo(-55, 1); g.quadraticCurveTo(-56 - L / 2, -1.5, -56 - L, 2.5); g.quadraticCurveTo(-56 - L / 2, 6.5, -55, 5.5); g.closePath(); g.fill();
-  }
-  g.restore();
-}
-
-function drawPax(g, o) {
-  const { x, y, s, t, face, sp, night, ramp } = o;
-  g.save(); g.translate(x, y + Math.sin(t * 1.7) * .6 * s); g.rotate(Math.sin(t * 1.4) * .012 * (sp > .05 ? 1 : .4)); g.scale(s * face, s);
-  g.fillStyle = "rgba(4,30,36,.28)"; g.beginPath(); g.ellipse(0, 5, 52, 4, 0, 0, 6.283); g.fill();
-  const hull = new Path2D("M-48 -15 L44 -16 L56 -21 L50 1 Q46 6 38 6 L-44 6 Q-50 4 -50 -3 Z");
-  g.fillStyle = night ? "#1f3a8a" : "#2547b8"; g.fill(hull);
-  g.save(); g.clip(hull); g.fillStyle = "#1a1f3a"; g.fillRect(-60, 2.5, 120, 6); g.restore();
-  g.fillStyle = "#14161a"; g.beginPath(); g.moveTo(-48, -15.6); g.lineTo(44, -16.6); g.lineTo(56, -21.6); g.lineTo(56, -20.4); g.lineTo(44, -15.4); g.lineTo(-48, -14.4); g.fill();
-  for (let i = 0; i < 5; i++) { const fx = -34 + i * 15; g.fillStyle = "#0d0e10"; g.beginPath(); g.arc(fx, -10, 2.4, 0, 6.283); g.fill(); g.fillStyle = "#34373c"; g.beginPath(); g.arc(fx, -10, 1, 0, 6.283); g.fill(); }
-  g.save(); g.translate(36, -5); g.scale(face < 0 ? -1 : 1, 1); g.fillStyle = "#ffffff"; g.font = "700 3.4px Inter, system-ui, sans-serif";
-  g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText((o.name || "").replace(/^MV /, "M.V. "), 0, 0); g.restore();
-  for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? "#14161a" : "#f2c230"; g.fillRect(22 + i * 3.2, -21, 3.2, 1); }   // yellow-black foredeck rail
-  g.fillStyle = "#c9a227"; for (let i = 0; i < 4; i++) g.fillRect(23 + i * 8, -21, .6, 5);
-  const W = night ? "#c9d0d6" : "#f6f7f8", win = night ? "#ffd27a" : "#22324a";
-  g.fillStyle = W; g.fillRect(-44, -27, 66, 11.5);                                // main deck cabin
-  g.fillStyle = win; for (let i = 0; i < 9; i++) g.fillRect(-41 + i * 7, -25, 5, 3.4);
-  g.fillStyle = "#2547b8"; g.fillRect(-44, -19.5, 66, 1.4);                          // blue stripe
-  g.fillStyle = "#d8322b"; g.font = "700 2.2px Inter, system-ui, sans-serif"; g.textAlign = "left";
-  g.save(); g.translate(-10, -16.6); g.scale(face < 0 ? -1 : 1, 1); g.fillText("SAFETY FIRST", face < 0 ? -12 : 0, 0); g.restore();
-  g.fillStyle = W; g.fillRect(-38, -36, 48, 9);                                     // upper deck
-  g.fillStyle = win; for (let i = 0; i < 6; i++) g.fillRect(-35 + i * 7, -34.2, 5, 3);
-  g.strokeStyle = "#9aa3ab"; g.lineWidth = .45; g.beginPath(); g.moveTo(-38, -38.5); g.lineTo(10, -38.5); g.stroke();
-  g.fillStyle = "#e5512f"; [-34, -26, -18, -40, 16].forEach((rx, i) => { g.beginPath(); g.arc(rx, i < 3 ? -38.3 : -29, 1.5, 0, 6.283); g.fill(); });
-  g.fillStyle = W; g.beginPath(); g.moveTo(-14, -36); g.lineTo(12, -36); g.lineTo(9, -45); g.lineTo(-14, -45); g.fill();   // wheelhouse
-  g.fillStyle = win; g.beginPath(); g.moveTo(-1, -38); g.lineTo(10.4, -38); g.lineTo(8.6, -43.4); g.lineTo(-1, -43.4); g.fill();
-  g.fillStyle = "#3a3d42"; g.fillRect(-30, -42, 4, 6);                              // exhaust
-  g.fillStyle = "#eef0f1"; g.fillRect(-3.5, -58, 1.4, 13); g.fillRect(-9, -53, 12, 1);   // mast and radar bar
-  g.fillStyle = "#ff9933"; g.fillRect(-2.2, -58, 4.5, 1); g.fillStyle = "#ffffff"; g.fillRect(-2.2, -57, 4.5, 1); g.fillStyle = "#138808"; g.fillRect(-2.2, -56, 4.5, 1);
-  if (ramp > 0) {                                                                   // gangway onto the jetty
-    g.save(); g.translate(50, -16); g.rotate(.36); g.fillStyle = "#5c6066"; g.fillRect(0, -.7, 15 * ramp, 1.6);
-    g.strokeStyle = "#f2c230"; g.lineWidth = .5; g.beginPath(); g.moveTo(0, -4); g.lineTo(15 * ramp, -4); g.stroke();
-    for (let i = 0; i <= 3; i++) { g.beginPath(); g.moveTo(i * 5 * ramp, -4); g.lineTo(i * 5 * ramp, -.7); g.stroke(); } g.restore();
-  }
-  const din = g.createLinearGradient(0, -26.2, 0, -15.8); din.addColorStop(0, "#0f161e"); din.addColorStop(1, "#2a3644");
-  g.fillStyle = din; g.fillRect(-22, -26.2, 6.4, 10.4);                                // side door (boarding), open
-  g.fillStyle = "#c9ced4"; g.fillRect(-22.6, -26.8, 7.6, .7); g.fillRect(-22.6, -26.8, .6, 11); g.fillRect(-16, -26.8, .6, 11);
-  if (night) { g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(-46, -20, 1.1, 0, 6.283); g.fill(); g.fillStyle = "#34c759"; g.beginPath(); g.arc(12, -44, 1.1, 0, 6.283); g.fill(); }
-  if (sp > .03) {
-    g.fillStyle = `rgba(255,255,255,${.85 * sp})`;
-    g.beginPath(); g.moveTo(51, 0); g.quadraticCurveTo(60, -4 * sp, 68 + 8 * sp, 3); g.quadraticCurveTo(60, 5, 49, 5); g.closePath(); g.fill();
-    const L = 60 * sp, wg = g.createLinearGradient(-50, 0, -50 - L, 0);
-    wg.addColorStop(0, `rgba(255,255,255,${.8 * sp})`); wg.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = wg; g.beginPath(); g.moveTo(-49, 1); g.quadraticCurveTo(-50 - L / 2, -1.5, -50 - L, 2.5); g.quadraticCurveTo(-50 - L / 2, 6.5, -49, 5.5); g.closePath(); g.fill();
-  }
-  g.restore();
-}
-const drawVessel = (g, type, o) => type === "pax" ? drawPax(g, o) : drawFerry(g, o);
-
-// The quay in the foreground (we stand on it), bollards, mooring ropes, the deckhand at the bow, passengers walking
-function drawQuay(g, w, h, Q, x, wl, S, t, night, name) {
-  const { qy, xd, bowRope, sternRope, walk, throwing } = Q;
-  const gr = g.createLinearGradient(0, qy, 0, h);
-  gr.addColorStop(0, night ? "#6f6c66" : "#d6d1c6"); gr.addColorStop(1, night ? "#4b4945" : "#b8b1a4");
-  g.fillStyle = gr; g.fillRect(0, qy, w, h - qy);
-  g.fillStyle = night ? "#3b3936" : "#7b766c"; g.fillRect(0, qy, w, 2);
-  g.fillStyle = "#d9b53a"; g.fillRect(0, qy + 3, w, 2.2);                         // yellow edge line
-  g.strokeStyle = "rgba(60,55,48,.35)"; g.lineWidth = 1;
-  [[.12, .2], [.63, .55]].forEach(([a, b]) => { g.beginPath(); g.moveTo(w * a, qy + 6); g.lineTo(w * (a - .04), h); g.stroke(); });
-  g.beginPath(); g.moveTo(0, qy + (h - qy) * .62); g.lineTo(w, qy + (h - qy) * .6); g.stroke();
-  // bollards near bow and stern of the berth
-  const bb = xd + 57 * S, sb = xd - 55 * S, by = qy + 5;
-  [bb, sb].forEach(px => { g.fillStyle = "#1d1f22"; g.fillRect(px - 4, by - 7, 8, 7); g.beginPath(); g.ellipse(px, by - 7, 6, 2.6, 0, 0, 6.283); g.fill();
-    g.fillStyle = "#3a3d42"; g.beginPath(); g.ellipse(px, by - 7.6, 4, 1.4, 0, 0, 6.283); g.fill(); });
-  const bowPt = [x + 47 * S, wl - 20.5 * S], sternPt = [x - 46 * S, wl - 15 * S];
-  const rope = (a, b, sag) => { g.strokeStyle = "#d8b13c"; g.lineWidth = 2; g.beginPath(); g.moveTo(a[0], a[1]);
-    g.quadraticCurveTo((a[0] + b[0]) / 2, Math.max(a[1], b[1]) + sag, b[0], b[1]); g.stroke(); };
-  if (sternRope) rope(sternPt, [sb, by - 8], 6);
-  if (bowRope > 0) {                                                              // tied, or being lifted back aboard
-    const k = 1 - bowRope, end = [bb + (bowPt[0] - bb) * k, by - 8 + (bowPt[1] - by + 8) * k - Math.sin(Math.PI * k) * 18];
-    rope(bowPt, end, 8 * bowRope);
-  } else if (throwing > 0) {                                                      // thrown from the bow, lands on the bollard
-    const k = throwing, end = [bowPt[0] + (bb - bowPt[0]) * k, bowPt[1] + (by - 8 - bowPt[1]) * k - Math.sin(Math.PI * k) * 26];
-    rope(bowPt, end, 4);
-  }
-  // jetty name board standing on the quay
-  const bw = Math.min(w * .27, 124), bh = 26, bx = 8, bty = qy - 64;
-  g.fillStyle = "#6d7680"; g.fillRect(bx + bw * .2, bty + bh, 2.5, qy + 4 - bty - bh); g.fillRect(bx + bw * .8, bty + bh, 2.5, qy + 4 - bty - bh);
-  g.fillStyle = "#1c3d8f"; g.fillRect(bx, bty, bw, bh); g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.strokeRect(bx + 2.5, bty + 2.5, bw - 5, bh - 5);
-  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
-  let fs = 11; g.font = `700 ${fs}px Inter, system-ui, sans-serif`;
-  while (g.measureText(name.toUpperCase()).width > bw - 12 && fs > 7) { fs -= .5; g.font = `700 ${fs}px Inter, system-ui, sans-serif`; }
-  g.fillText(name.toUpperCase(), bx + bw / 2, bty + bh * .38); g.font = `600 ${fs * .8}px Inter, system-ui, sans-serif`; g.fillText("JETTY", bx + bw / 2, bty + bh * .72);
-  // the staircase (same geometry the people walk on), the people, then the hand rail nearest to us
-  const ST = stairOf(x, wl, S, qy);
-  if (Q.crowd || Q.docked) drawStair(g, ST, "back");
-  if (Q.crowd) drawCrowd(g, w, h, Q, reduced ? 0 : t, ST);
-  if (Q.crowd || Q.docked) drawStair(g, ST, "front");
-  // deckhand at the bow, handling the bow line
-  drawPerson(g, x + 41 * S, wl - 20.5 * S, 6.2 * S, CREW, 0, "stand", -1, 6.2 * S);
-}
-
-// name tag floating over the car deck
-function tag(g, x, y, text, a) {
-  if (!text) return;
-  g.font = "700 10px Inter, system-ui, sans-serif"; const tw = g.measureText(text).width + 12;
-  g.globalAlpha = a; g.fillStyle = "rgba(255,255,255,.92)"; g.beginPath(); g.roundRect(x - tw / 2, y - 9, tw, 18, 9); g.fill();
-  g.fillStyle = "#13306e"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y + .5); g.globalAlpha = 1;
 }
 
 function drawVoyage(fig, t) {
   const cv2 = fig.querySelector("canvas"), w = cv2.clientWidth, h = cv2.clientHeight;
   if (!w || !h) return;
+  if (sprLeft) { loadSprites(); fig.classList.add("loading"); }
   let st = VOY.get(fig);
   if (!st || st.w !== w || st.h !== h || st.key !== sky[1]) {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const dpr = Math.min(devicePixelRatio || 1, 3);
     cv2.width = w * dpr; cv2.height = h * dpr;
-    st = { w, h, dpr, key: sky[1], parts: [], bgs: {}, step: "", cap: "", shot: st && st.shot };
+    st = { w, h, dpr, key: sky[1], step: "", cap: "", shot: st && st.shot };
     VOY.set(fig, st);
   }
   const nowS = (Date.now() / 1000 + 19800) % 86400;                               // Port Blair time (UTC+5:30)
@@ -1752,8 +1174,7 @@ function drawVoyage(fig, t) {
   const gone = tr => (tr.d + Math.max(tr.bo.times[0], VIS_CAST)) * 60 <= nowS, mine = !!lastFw && !gone(lastFw);
   const v = vesselState(boat.trips, boat.times, nowS), pax = boat.type === "pax";
   v.fwd = !lastFw || (v.d === lastFw.d && v.a === lastFw.a) ? 1 : 0;
-  const anim = reduced ? 0 : t, night = isNight(sceneMin), hz = h * .46;
-
+  const anim = reduced ? 0 : t, th = themeNow(), hz = h * .46;
   // which shot: the jetty it is at, or open sea
   const side = (v.kind === "arrive" || v.kind === "unload") ? "R" : "L";
   const mode = v.kind === "sail" ? "sea" : pax ? "Q" : side;                   // passenger boats berth alongside the quay
@@ -1767,68 +1188,38 @@ function drawVoyage(fig, t) {
   // so the ramp lifting shows), and for the first 10 s after it berths to unload
   const topv = !pax && ((v.kind === "load" && cargo.some(a => a.it && a.lane < 1)) || (v.kind === "unload" && el < 10));
   const jname = side === "R" ? v.b : v.a, shot = (topv ? "T" : mode) + jname, quay = mode === "Q";
-  if (st.shot !== shot) { if (st.shot && !reduced) cv2.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 650, easing: "ease-out" }); st.shot = shot; st.parts = []; st.shotT = t; }
-  const g = cv2.getContext("2d"); g.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
-  if (topv) drawTopView(g, w, h, v, deck, cargo, anim, night, jname);
+  if (st.shot !== shot) { if (st.shot && !reduced) cv2.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 650, easing: "ease-out" }); st.shot = shot; st.shotT = t; }
+  const g = cv2.getContext("2d"); g.setTransform(st.dpr, 0, 0, st.dpr, 0, 0); g.imageSmoothingQuality = "high";
+  if (sprLeft) g.clearRect(0, 0, w, h);                                             // pictures still on their way: captions already show
+  else if (topv) drawTopView(g, w, h, v, deck, cargo, anim, th);
   else {
-  const bg = st.bgs[shot] || (st.bgs[shot] = buildVoyageBg(st, mode, jname));
-  g.drawImage(bg, 0, 0, w, h);
-  const run = mode === "sea" ? anim * 26 : 0;                                     // at sea the world slides past
-  if (mode === "sea") hills(g, w, hz, h, night, run * .25 + 1);
-  if (!night) for (let i = 0; i < 3; i++) {                                        // clouds
-    const cx = ((i * .37 + .1) * w + anim * (4 + i * 2) - run * .1) % (w + 120); const x0 = (cx + w + 120) % (w + 120) - 60, cy = h * (.12 + i * .07), k = 1 - i * .2;
-    g.fillStyle = "rgba(255,255,255,.85)";
-    [[0, 0, 22], [16, -6, 16], [30, 1, 14], [-14, 3, 12]].forEach(([dx, dy, r]) => { g.beginPath(); g.arc(x0 + dx * k, cy + dy * k, r * k * .6, 0, 6.283); g.fill(); });
-  }
-  const rr = vrand(3);                                                           // ripples
-  for (let i = 0; i < 34; i++) {
-    const depth = rr(), y = hz + 4 + depth * depth * (h - hz - 6), x = (((rr() * w + anim * (6 + depth * 18) - run * (1 + depth * 2)) % w) + w) % w;
-    const a = (.12 + .25 * depth) * (.5 + .5 * Math.sin(anim * 1.6 + i));
-    g.strokeStyle = `rgba(255,255,255,${night ? a * .4 : a})`; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 + depth * 14, y); g.stroke();
-  }
-
-  const s = w * (mode === "L" || mode === "R" ? .0062 : FS), pw = w * JW, deckY = h * .6; let wl = deckY + 10 * s + 1;
-  const bow = pax ? 46 : 57, xL = pw + bow * s + 4, xR = w - pw - bow * s - 4;                           // docked, bow ramp over the jetty
-  let x = xL, face = -1, sp = 0, ramp = 0, load = 0;
-  if (v.kind === "load") {
-    ramp = 1; load = v.k;
-  } else if (v.kind === "cast") {                                                 // ramp up, then back off and swing round
-    load = 1; ramp = Math.max(0, 1 - v.k / .5);
-    const k2 = Math.max(0, (v.k - .5) / .5);
-    x = xL + w * .45 * k2 * k2; face = -Math.cos(Math.PI * Math.min(1, k2 * 1.4)); sp = k2 * .5;
-    if (Math.abs(face) < .15) face = face < 0 ? -.15 : .15;
+  const run = mode === "sea" ? anim * 13 : 0;                                     // at sea the world slides past
+  const U = mode === "sea" ? 1 / FS : quay ? 128 : 161.3, s = w / U, bowL = 102.3 * s;      // px per ferry unit; where a docked vehicle ferry lies
+  let x = bowL, face = -1, sp = 0, ramp = 0, S = s, WL = mode === "sea" ? h * .70 : 70.5 * s, Q = null, buoy = null;
+  if (v.kind === "load") ramp = 1;
+  else if (v.kind === "cast") {                                                   // ramp up, then she backs away from the jetty
+    ramp = Math.max(0, 1 - v.k / .5); const k2 = Math.max(0, (v.k - .5) / .5); x = bowL + w * .7 * k2 * k2; sp = k2 * .3;
   } else if (v.kind === "sail") {
-    x = w * .5 + Math.sin(anim * .3) * w * .02; face = 1; sp = .95; load = 1;
-    const by = hz + (h - hz) * .45, bx = ((w + 40) - (run * 1.6) % (w + 140));   // a channel buoy drifting past
-    g.fillStyle = "#c8322b"; g.beginPath(); g.moveTo(bx, by - 12); g.lineTo(bx + 4, by); g.lineTo(bx - 4, by); g.fill();
-    g.fillStyle = "#f2f2f2"; g.fillRect(bx - 4, by - 4, 8, 2);
+    x = w * .5 + Math.sin(anim * .1) * w * .02; face = 1; sp = .8; buoy = (w + 40) - (run * 1.6) % (w + 140);
   } else if (v.kind === "arrive") {                                               // comes alongside bow first
-    const e = 1 - Math.pow(1 - v.k, 3); x = -w * .3 + (xR + w * .3) * e; face = 1; sp = .9 * (1 - v.k) + .05; load = 1;
-  } else if (v.kind === "unload") {
-    x = xR; face = 1; ramp = reduced ? 1 : Math.min(1, el / 4); load = Math.max(0, 1 - v.k * 1.15);   // ramp down in the first 4 s
-  }
+    const e = 1 - Math.pow(1 - v.k, 3); x = -w * .3 + (w - bowL + w * .3) * e; face = 1; sp = .8 * (1 - v.k);
+  } else if (v.kind === "unload") { x = w - bowL; face = 1; ramp = reduced ? 1 : Math.min(1, el / 4); }   // ramp down in the first 4 s
   // Passenger boat at the quay, as seen standing on the jetty: lying alongside, tied bow and stern to bollards.
-  let S = s, WL = wl, Q = null;
   if (quay) {
-    const qy = h * .7, xd = w * .5, ease = k => 1 - Math.pow(1 - k, 3);
-    S = Math.min(w * .0082, h * .0125); WL = qy + 4 * S; x = xd; face = 1; ramp = 0; sp = 0;
-    let off = 0, bowRope = 1, sternRope = 1, walk = 0, throwing = 0;
+    const xd = w * .5 - 3 * s, eo = k => 1 - Math.pow(1 - k, 3); x = xd; face = 1; ramp = 0; sp = 0; WL = h * .75;
+    let off = 0, bowRope = 1, sternRope = 1, throwing = 0;
     if (v.kind === "cast") {                                                      // crew lifts the rope off, then she pulls away
       sternRope = v.k < .15 ? 1 : 0; bowRope = Math.min(1, Math.max(0, 1 - (v.k - .15) / .3));   // stern line first, then the bow line
-      const e = Math.max(0, (v.k - .45) / .55); x = xd + w * 1.05 * e * e; off = 22 * ease(e); sp = .15 + .6 * e;
+      const e = Math.max(0, (v.k - .45) / .55); x = xd + w * 1.05 * e * e; off = 22 * eo(e); sp = e > 0 ? .15 + .6 * e : 0;
     } else if (v.kind === "arrive") {                                             // comes in alongside; rope thrown to the bollard
-      const e = ease(Math.min(1, v.k / .78)); x = -w * .6 + (xd + w * .6) * e; off = 22 * (1 - e); sp = .75 * (1 - e) + .05;
+      const e = eo(Math.min(1, v.k / .78)); x = -w * .6 + (xd + w * .6) * e; off = 22 * (1 - e); sp = .75 * (1 - e);
       sternRope = 0; bowRope = v.k > .78 ? 0 : -1; throwing = v.k > .78 ? (v.k - .78) / .22 : 0;
     }
-    S *= 1 - off / 140; WL -= off;
+    S *= 1 - off / 140; WL -= off * w / 364;
     const crowd = v.kind === "load" ? { mode: 1, left: v.left } : v.kind === "unload" ? { mode: -1, k: v.k, dur: boat.times[2] * 60 } : null;
-    Q = { qy, xd, bowRope, sternRope, throwing, crowd, docked: v.kind === "night" };
+    Q = { bowRope, sternRope, throwing, crowd, docked: v.kind === "night" };
   }
-
-  if (sp > .15 && !reduced) st.parts.push({ x: x - 56 * S * Math.sign(face), y: WL + (Math.random() * 3 - 1) * S, r: 1 + Math.random() * 1.5, life: 1, vx: -.25 * Math.sign(face) - (mode === "sea" ? 1.6 : 0) });
-  st.parts = st.parts.filter(q => (q.life -= .012) > 0);
-  st.parts.forEach(q => { q.x += q.vx; q.r += .04; g.fillStyle = `rgba(255,255,255,${q.life * .55})`; g.beginPath(); g.ellipse(q.x, q.y, q.r * 1.8, q.r * .6, 0, 0, 6.283); g.fill(); });
+  let meet = null;
   if (mode === "sea") for (const b of BOATS) if (b !== boat && b.pair === boat.pair) {
     const o = vesselState(b.trips, b.times, nowS);
     if (o.kind === "sail" && o.a === v.b) {                                        // coming the other way: you meet mid-channel
@@ -1837,18 +1228,30 @@ function drawVoyage(fig, t) {
       if (st.metKey !== mk) { st.metKey = mk; st.metT = (o.k < .5 && !seen) ? t : null; }
       const pass = st.metT === null ? 2 : reduced ? .5 : (t - st.metT) / 10;
       if (pass >= 1 && st.metT !== null) { st.metT = null; try { localStorage.setItem(mk, "1"); } catch (e) {} }
-      const ox = w * 1.35 - pass * w * 1.7, os = s * .55, owl = hz + 5;            // far lane, seen over your open car deck
+      const ox = w * 1.35 - pass * w * 1.7, os = s * .5;                           // far lane, beyond your boat
       others.push({ k: o.k, name: b.label });
-      if (ox > -w * .3 && ox < w * 1.3) drawVessel(g, b.type, { x: ox, y: owl, s: os, t: anim + 2, face: -1, sp: .9, night, ramp: 0, name: b.name, actors: b.type === "vf" ? parked(deckFor(o.a, o.b), -1) : null });
+      if (ox > -w * .3 && ox < w * 1.3) meet = { type: b.type, x: ox, y: hz + h * .045, s: os, t: anim + 2, face: -1, sp: .8, th, ramp: 0, name: b.name, actors: b.type === "vf" ? parked(deckFor(o.a, o.b), -1) : null };
     }
   }
-  const actors = cargo;
-  drawVessel(g, boat.type, { x, y: WL, s: S, t: anim, face, sp, night, ramp, name: boat.name, actors });
-  if (Q) drawQuay(g, w, h, Q, x, WL, S, anim, night, jname);
+  const ship = { x, y: WL, s: S, t: anim, face, sp, th, ramp, name: boat.name, actors: cargo };
+  const jettyAt = c => { c.save(); if (mode === "R") { c.translate(w, 0); c.scale(-1, 1); } c.drawImage(plate("jet_*", th), 0, 0, w, w * .625); c.restore(); };
+  drawBackdrop(g, w, h, hz, anim, run, th);
+  drawWater(g, w, h, hz, anim, th, { U, eye: mode === "sea" ? 35 : 24, run, sp, face, ship: [x, WL, S, pax ? 52 : 55], paint: mirror => {
+    if (meet) mirror(meet.y, c => drawVessel(c, meet.type, { ...meet, actors: null }));
+    if (mode === "L" || mode === "R") mirror(70.9 * s, jettyAt);
+    if (!quay) mirror(WL, c => drawVessel(c, boat.type, { ...ship, actors: null }));
+  } });
+  if (meet) drawVessel(g, meet.type, meet);
+  if (buoy !== null) drawBuoy(g, buoy, h * .55, s * 1.25, anim, th);
+  if (mode === "L" || mode === "R") {
+    jettyAt(g); const bcx = 28.9 * s; boardText(g, mode === "R" ? w - bcx : bcx, 39.3 * s, 29.8 * s, 8.2 * s, jname, th);
+  }
+  drawVessel(g, boat.type, ship);
+  if (Q) { Q.ship = { ...ship }; drawQuay(g, w, h, Q, x, WL, S, anim, th, jname); }
 
   if (mode === "sea") {                                                           // route strip: from ── boat ── to
-    const y = 62, x0 = 16, x1 = w - 16, bx = x0 + (x1 - x0) * v.k;
-    g.fillStyle = "rgba(19,48,110,.78)"; g.beginPath(); g.roundRect(x0 - 8, y - 14, x1 - x0 + 16, 28, 14); g.fill();
+    const y = 47, x0 = 16, x1 = w - 16, bx = x0 + (x1 - x0) * v.k;
+    g.fillStyle = "rgba(14,34,78,.62)"; g.beginPath(); g.roundRect(x0 - 8, y - 11, x1 - x0 + 16, 22, 11); g.fill();
     g.font = "700 10px Inter, system-ui, sans-serif"; g.textBaseline = "middle"; g.fillStyle = "#fff";
     const la = v.a.toUpperCase(), lb = v.b.toUpperCase(), wa = g.measureText(la).width, wb = g.measureText(lb).width;
     g.textAlign = "left"; g.fillText(la, x0, y); g.textAlign = "right"; g.fillText(lb, x1, y);
@@ -1884,12 +1287,23 @@ function drawVoyage(fig, t) {
   if (cap !== st.cap) { st.cap = cap; fig.querySelector(".vcap").innerHTML = cap; }
 }
 
+function drawBuoy(g, x, y, s, t, th) {
+  g.save(); g.translate(x, y); g.rotate(Math.sin(t * 1.3) * .06); g.scale(s, s); const gr = g.createLinearGradient(-2, 0, 2, 0), n = th === "night";
+  gr.addColorStop(0, n ? "#3a100e" : "#d4483a"); gr.addColorStop(.35, n ? "#4a1512" : "#c22f25"); gr.addColorStop(1, n ? "#1c0807" : "#6b1712"); g.fillStyle = gr;
+  g.beginPath(); g.roundRect(-2.4, -2, 4.8, 2.3, .5); g.fill(); g.beginPath(); g.moveTo(-1.5, -2); g.lineTo(1.5, -2); g.lineTo(.5, -7.6); g.lineTo(-.5, -7.6); g.closePath();
+  g.lineWidth = .32; g.strokeStyle = n ? "#3a100e" : "#a92a20"; g.stroke(); for (const y1 of [-3.6, -5.2, -6.6]) { const q = 1.5 + (y1 + 2) * .18; g.beginPath(); g.moveTo(-q, y1); g.lineTo(q, y1); g.stroke(); }
+  g.fillRect(-.8, -8.6, 1.6, 1.1); g.fillStyle = "rgba(255,255,255,.25)"; g.fillRect(-1.9, -1.8, .5, 1.7); g.fillStyle = "rgba(20,40,40,.35)"; g.fillRect(-2.4, -.15, 4.8, .45); g.restore();
+  if (n && Math.sin(t * 2.4) > .3) shadowGlow(g, x, y - 8.4 * s, 9, .9);
+}
+
+let lastVoy = -1e3;
 function voyLoop(ms) {
+  requestAnimationFrame(voyLoop);
+  if (ms - lastVoy < 28) return; lastVoy = ms;
   if (!document.hidden) document.querySelectorAll(".voyage").forEach(f => {
     const r = f.getBoundingClientRect();
     if (r.bottom > 0 && r.top < innerHeight) drawVoyage(f, ms / 1000);
   });
-  requestAnimationFrame(voyLoop);
 }
 addEventListener("resize", () => { if (reduced) document.querySelectorAll(".voyage").forEach(f => drawVoyage(f, 6.75)); });
 
@@ -1898,7 +1312,7 @@ const p0 = ist();
 setSky(Math.floor(nowSec(p0) / 60));
 // Always open on the home page: a live view left open last time (or saved to the Home Screen) is not reopened
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-buildAll(); renderChips(); route(); startSea();
+buildAll(); renderChips(); route(); loadSprites(); startSea();
 // Phone browsers restore the last screen when the app is reopened; after 10 min away, go back home
 let hiddenAt = 0;
 const goHome = () => { if (live) { openedHere = false; history.replaceState(null, "", location.pathname + location.search); route(); } };
